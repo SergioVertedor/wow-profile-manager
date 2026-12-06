@@ -18,7 +18,7 @@ pub const CARPETA_SAVED_VARIABLES: &str = "SavedVariables";
 #[serde(rename_all = "camelCase")]
 pub struct Cuentas {
     pub cuentas: Vec<Cuenta>,
-    /// Carpetas de `WTF/Account` que no tienen forma de cuenta (`…#1.back`, `SavedVariables`…).
+    /// Carpetas de `WTF/Account` que no son una cuenta (`…#1.back`, `SavedVariables`…).
     pub ignoradas: u32,
 }
 
@@ -68,7 +68,7 @@ pub fn descubrir(carpeta_account: &Path, producto: Producto) -> Result<Cuentas, 
             cuentas.push(leer_cuenta(carpeta.nombre, &carpeta.ruta, producto)?);
         } else {
             log::info!(
-                "{}: saltada, no tiene la forma de una cuenta (<número>#<número>)",
+                "{}: saltada, no es una cuenta (es `SavedVariables` o una copia con «.» en el nombre)",
                 carpeta.ruta.display()
             );
             ignoradas += 1;
@@ -157,11 +157,10 @@ fn candidato(carpeta_reino: &str, carpeta_personaje: &str, producto: Producto) -
     })
 }
 
-/// Una cuenta tiene forma `<número>#<número>` [V].
+/// Una cuenta es cualquier carpeta de `WTF/Account` salvo `SavedVariables` y las copias (`107710745#1.back`).
+/// Las de Battle.net tienen forma `<número>#<número>` [V]; las antiguas, el nombre de la cuenta (`REFYLL`) [V].
 fn es_cuenta(nombre: &str) -> bool {
-    nombre
-        .split_once('#')
-        .is_some_and(|(id, indice)| solo_digitos(id) && solo_digitos(indice))
+    nombre != CARPETA_SAVED_VARIABLES && !nombre.contains('.')
 }
 
 /// En Forever los reinos son carpetas numéricas (`93`) [H como regla general]; en Retail, el nombre del reino [V].
@@ -260,6 +259,34 @@ mod tests {
     }
 
     #[test]
+    fn una_cuenta_antigua_con_nombre_tambien_es_cuenta() {
+        let tmp = tempfile::tempdir().unwrap();
+        crear(
+            tmp.path(),
+            &[
+                "REFYLL/93/Zuaitz-Sama",
+                "REFYLL/SavedVariables",
+                "SavedVariables",
+            ],
+        );
+
+        let resultado = descubrir(tmp.path(), Producto::Forever).unwrap();
+
+        assert_eq!(resultado.ignoradas, 1);
+        assert_eq!(resultado.cuentas.len(), 1);
+        let cuenta = &resultado.cuentas[0];
+        assert_eq!(cuenta.carpeta, "REFYLL");
+        assert_eq!(
+            cuenta.personajes,
+            [personaje(
+                "93",
+                "Zuaitz-Sama",
+                Some(("Zuaitz Sama", OrigenNombre::Carpeta))
+            )]
+        );
+    }
+
+    #[test]
     fn retail_lista_reinos_con_nombre_e_ignora_los_numericos() {
         let tmp = tempfile::tempdir().unwrap();
         crear(
@@ -307,8 +334,10 @@ mod tests {
 
     #[test]
     fn forma_de_cuenta() {
-        assert!(es_cuenta("107710745#1"));
-        for nombre in ["107710745#1.back", "SavedVariables", "#1", "1#", "1#a", "1"] {
+        for nombre in ["107710745#1", "REFYLL"] {
+            assert!(es_cuenta(nombre), "{nombre}");
+        }
+        for nombre in ["107710745#1.back", "REFYLL.old", "SavedVariables"] {
             assert!(!es_cuenta(nombre), "{nombre}");
         }
     }

@@ -124,9 +124,11 @@ A subfolder of the installation (`_retail_`, `_forever_`…).
 A folder in `WTF/Account/`.
 
 - Identity: (installation, version, folder).
-- `nombre`: custom name set by the user ("Main"); without it, "Account N" from the folder's `#N`.
-- Only folders shaped `<number>#<number>` count [V]. The rest (for example a copy `…#1.back`, or
-  `SavedVariables`) are ignored and their count is shown.
+- `nombre`: custom name set by the user ("Main"); without it, "Account N" from the folder's `#N`, or the
+  folder itself when it has no `#N`.
+- Every folder counts except `SavedVariables` and copies (any name with a `.`, such as `…#1.back`), which are
+  ignored and their count is shown. Battle.net accounts are shaped `<number>#<number>` [V]; older accounts use the
+  account name (`REFYLL`) [V].
 - It has its `SavedVariables/` and its account files (`macros-cache.txt`, `bindings-cache.wtf`…).
 
 ### Character
