@@ -208,22 +208,21 @@ pub fn detectar(
                     nombre,
                 });
             }
-            // El agente es una pista: una ruta suya que no es una instalación o no se puede leer se calla en la
-            // interfaz, pero queda en el registro.
+            // Una ruta del registro o del agente que no es una instalación o no se puede leer se calla en la interfaz,
+            // pero queda en el registro: no tumba la detección de las demás (#115).
             (Ok(None), Fuente::Registro | Fuente::Battlenet) => {
                 log::info!(
                     "{} ({fuente:?}): no es una instalación, sin {BUILD_INFO}",
                     raiz.display()
                 );
             }
-            (Err(error), Fuente::Battlenet) => {
-                log::info!(
-                    "{} (Battlenet): no se pudo leer: {}",
+            (Err(error), Fuente::Registro | Fuente::Battlenet) => {
+                log::warn!(
+                    "{} ({fuente:?}): no se pudo leer: {}",
                     raiz.display(),
                     error.detalle()
                 );
             }
-            (Err(error), Fuente::Registro) => return Err(error),
         }
     }
     Ok(deteccion)
@@ -748,6 +747,37 @@ mod tests {
                 nombre: Some("Casa".into())
             }]
         );
+    }
+
+    /// Una raíz del registro que no se puede leer no deja sin las demás instalaciones (#115).
+    #[test]
+    #[cfg(windows)]
+    fn una_raiz_del_registro_ilegible_no_tumba_la_deteccion() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SIN_COMPARTIR: u32 = 0;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let ilegible = tmp.path().join("ilegible");
+        let manual = tmp.path().join("manual");
+        create_dir_all(&ilegible).unwrap();
+        create_dir_all(&manual).unwrap();
+        instalacion_de_prueba(&ilegible);
+        instalacion_de_prueba(&manual);
+        let mut preferencias = Preferencias::default();
+        preferencias.anadir_carpeta(manual.clone());
+        let abierto = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SIN_COMPARTIR)
+            .open(ilegible.join(BUILD_INFO))
+            .unwrap();
+
+        let deteccion = detectar(&[ilegible], &[], &preferencias);
+        drop(abierto);
+
+        let deteccion = deteccion.unwrap();
+        assert_eq!(deteccion.instalaciones.len(), 1);
+        assert_eq!(deteccion.instalaciones[0].raiz, manual);
+        assert!(deteccion.no_encontradas.is_empty());
     }
 
     #[test]
