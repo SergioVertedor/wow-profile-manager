@@ -15,12 +15,19 @@ use std::path::Path;
 
 const EXTENSION_LUA: &str = "lua";
 
-/// Claves de personaje de todos los `.lua` de `carpeta_sv` (`<cuenta>/SavedVariables`).
+/// Claves de personaje de todos los `.lua` de `carpeta_sv` (`<cuenta>/SavedVariables`). Un fichero que no se puede
+/// leer (abierto por otro programa, sin permisos) no aporta claves, igual que uno que no parsea (#115): sus
+/// personajes caen a la regla de la carpeta y la cuenta se sigue listando.
 pub fn claves_de_personaje(carpeta_sv: &Path) -> Result<HashSet<String>, ErrorNucleo> {
     let mut claves = HashSet::new();
     for ruta in ficheros_con_extension(carpeta_sv, EXTENSION_LUA)? {
-        let bytes = std::fs::read(&ruta).map_err(|e| ErrorNucleo::lectura(&ruta, &e))?;
-        claves.extend(claves_de_lua(&bytes));
+        match std::fs::read(&ruta) {
+            Ok(bytes) => claves.extend(claves_de_lua(&bytes)),
+            Err(error) => log::warn!(
+                "{}: no se pudo leer, no aporta claves: {error}",
+                ruta.display()
+            ),
+        }
     }
     Ok(claves)
 }
@@ -154,6 +161,37 @@ mod tests {
             0xff, b'"', b']', b' ', b'=', b' ', b'2', b' ', b'}', b' ', b'}',
         ]);
         assert_eq!(ordenadas(&lua), ["Bien"]);
+    }
+
+    /// Un `.lua` abierto por otro programa sin dejar leer no tumba la cuenta: el resto aporta sus claves (#115).
+    #[test]
+    #[cfg(windows)]
+    fn un_lua_que_no_se_puede_leer_no_aporta_claves() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SIN_COMPARTIR: u32 = 0;
+
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(
+            tmp.path().join("Bien.lua"),
+            "X = { profiles = {}, profileKeys = { [\"Goldberg Sp\"] = 1 } }",
+        )
+        .unwrap();
+        let bloqueado = tmp.path().join("Bloqueado.lua");
+        std::fs::write(
+            &bloqueado,
+            "Y = { profiles = {}, profileKeys = { [\"Otro\"] = 1 } }",
+        )
+        .unwrap();
+        let abierto = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SIN_COMPARTIR)
+            .open(&bloqueado)
+            .unwrap();
+
+        let claves = claves_de_personaje(tmp.path()).unwrap();
+        drop(abierto);
+
+        assert_eq!(claves, HashSet::from(["Goldberg Sp".to_owned()]));
     }
 
     #[test]
