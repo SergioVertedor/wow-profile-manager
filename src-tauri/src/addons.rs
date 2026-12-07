@@ -41,10 +41,10 @@ pub fn descubrir_addons(carpeta_addons: &Path, producto: Producto) -> Result<Add
                 toc,
             }),
             None => {
-                let [propio, general] = nombres_de_toc(&carpeta.nombre, producto);
                 log::info!(
-                    "{}: saltada, sin {propio} ni {general} que el juego cargue",
-                    carpeta.ruta.display()
+                    "{}: saltada, sin ningún .toc que el juego cargue ({})",
+                    carpeta.ruta.display(),
+                    nombres_de_toc(&carpeta.nombre, producto).join(", ")
                 );
                 ignoradas += 1;
             }
@@ -66,14 +66,27 @@ fn leer_toc_cargable(
     Ok(None)
 }
 
-/// El juego solo carga un `.toc` con el nombre de su carpeta [V]: primero el de su tipo de juego y después el
-/// general. Forever es `camelot` [V]; Retail, `mainline` [I: regla de Blizzard, sin `_Mainline.toc` medido].
-fn nombres_de_toc(carpeta: &str, producto: Producto) -> [String; 2] {
-    let sufijo = match producto {
-        Producto::Forever => "_Camelot",
-        Producto::Retail => "_Mainline",
+/// Sufijos de `.toc` de Forever en orden de prioridad, de mayor a menor [V: lista de addons del juego con carpetas
+/// de prueba que traían varios, #124]. La grafía no cuenta: el sistema de ficheros de Windows no distingue
+/// mayúsculas [V].
+const SUFIJOS_FOREVER: [&str; 4] = ["-Camelot", "_Camelot", "-Forever", "_Forever"];
+/// Retail: `mainline` [I: regla de Blizzard, sin `_Mainline.toc` medido].
+const SUFIJOS_RETAIL: [&str; 1] = ["_Mainline"];
+/// El `.toc` general, `<carpeta>.toc`, va detrás de los del tipo de juego.
+const SUFIJO_GENERAL: &str = "";
+
+/// El juego solo carga un `.toc` con el nombre de su carpeta [V]: primero los de su tipo de juego, en su orden, y
+/// después el general.
+fn nombres_de_toc(carpeta: &str, producto: Producto) -> Vec<String> {
+    let sufijos: &[&str] = match producto {
+        Producto::Forever => &SUFIJOS_FOREVER,
+        Producto::Retail => &SUFIJOS_RETAIL,
     };
-    [format!("{carpeta}{sufijo}.toc"), format!("{carpeta}.toc")]
+    sufijos
+        .iter()
+        .chain(std::iter::once(&SUFIJO_GENERAL))
+        .map(|sufijo| format!("{carpeta}{sufijo}.toc"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -152,6 +165,124 @@ mod tests {
             ]
         );
         assert_eq!(addons.ignoradas, 2);
+    }
+
+    /// El `.toc` que carga Forever en una carpeta `Prueba` con esos `.toc`.
+    fn toc_que_gana_en_forever(tocs: &[&str]) -> String {
+        let tmp = tempfile::tempdir().unwrap();
+        let ruta = tmp.path().join("Prueba");
+        create_dir_all(&ruta).unwrap();
+        for toc in tocs {
+            write(ruta.join(toc), "## Title: Prueba").unwrap();
+        }
+        let addons = descubrir_addons(tmp.path(), Producto::Forever).unwrap();
+        addons.addons[0].toc.clone()
+    }
+
+    /// El orden medido en el juego (#124): `-Camelot` > `_Camelot` > `-Forever` > `_Forever` > general. Se quita
+    /// cada vez el que gana y tiene que ganar el siguiente.
+    #[test]
+    fn forever_carga_los_toc_en_el_orden_medido() {
+        let orden = [
+            "Prueba-Camelot.toc",
+            "Prueba_Camelot.toc",
+            "Prueba-Forever.toc",
+            "Prueba_Forever.toc",
+            "Prueba.toc",
+        ];
+        for desde in 0..orden.len() {
+            assert_eq!(
+                toc_que_gana_en_forever(&orden[desde..]),
+                orden[desde],
+                "con {:?}",
+                &orden[desde..]
+            );
+        }
+    }
+
+    #[test]
+    fn forever_respeta_el_orden_aunque_falten_los_intermedios() {
+        assert_eq!(
+            toc_que_gana_en_forever(&["Prueba_Forever.toc", "Prueba-Camelot.toc"]),
+            "Prueba-Camelot.toc"
+        );
+        assert_eq!(
+            toc_que_gana_en_forever(&["Prueba.toc", "Prueba_Camelot.toc"]),
+            "Prueba_Camelot.toc"
+        );
+        assert_eq!(
+            toc_que_gana_en_forever(&["Prueba.toc", "Prueba_Forever.toc"]),
+            "Prueba_Forever.toc"
+        );
+    }
+
+    /// Las formas de Questie, QuestieDB y QuestieTrace (#124): con los `.toc` de otros clientes Classic, el de
+    /// Forever gana, y el general de Questie (el de cliente no soportado) no se lee.
+    #[test]
+    fn forever_lee_los_toc_forever_de_questie() {
+        let tmp = tempfile::tempdir().unwrap();
+        addon(
+            tmp.path(),
+            "Questie",
+            &[
+                ("Questie.toc", "## Title: no soportado"),
+                ("Questie_Forever.toc", "## Title: Questie"),
+                ("Questie_Vanilla.toc", "## Title: Vanilla"),
+            ],
+        );
+        addon(
+            tmp.path(),
+            "QuestieDB",
+            &[
+                ("QuestieDB_Forever.toc", "## Title: QuestieDB"),
+                ("QuestieDB_Mists.toc", "## Title: Mists"),
+            ],
+        );
+        addon(
+            tmp.path(),
+            "QuestieTrace",
+            &[
+                ("QuestieTrace-Classic.toc", "## Title: Classic"),
+                ("QuestieTrace-Forever.toc", "## Title: QuestieTrace"),
+            ],
+        );
+
+        let addons = descubrir_addons(tmp.path(), Producto::Forever).unwrap();
+
+        assert_eq!(
+            resumen(&addons),
+            [
+                ("Questie", "Questie_Forever.toc", Some("Questie")),
+                ("QuestieDB", "QuestieDB_Forever.toc", Some("QuestieDB")),
+                (
+                    "QuestieTrace",
+                    "QuestieTrace-Forever.toc",
+                    Some("QuestieTrace")
+                ),
+            ]
+        );
+        assert_eq!(addons.ignoradas, 0);
+    }
+
+    #[test]
+    fn retail_no_carga_los_toc_de_forever() {
+        let tmp = tempfile::tempdir().unwrap();
+        addon(
+            tmp.path(),
+            "Prueba",
+            &[
+                ("Prueba-Camelot.toc", "## Title: Camelot"),
+                ("Prueba_Forever.toc", "## Title: Forever"),
+                ("Prueba.toc", "## Title: General"),
+            ],
+        );
+
+        let addons = descubrir_addons(tmp.path(), Producto::Retail).unwrap();
+
+        assert_eq!(
+            resumen(&addons),
+            [("Prueba", "Prueba.toc", Some("General"))]
+        );
     }
 
     #[test]
