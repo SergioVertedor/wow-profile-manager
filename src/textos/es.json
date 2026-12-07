@@ -320,6 +320,10 @@
       "aviso": "Se lleva el código de los addons, no solo su configuración. El juego lo ejecuta: quien importe el perfil tiene que fiarse de ti. Muchos addons no permiten que se redistribuyan: compartirlos es responsabilidad tuya.",
       "marcarTodas": "Marcar todos",
       "desmarcarTodas": "Desmarcar todos",
+      "marcados_one": "Marcado: {{count}} addon, {{tamano}} sin comprimir.",
+      "marcados_other": "Marcados: {{count}} addons, {{tamano}} sin comprimir.",
+      "porDefecto": "Salen marcados los que usa el personaje y sus dependencias, también las opcionales, salvo las que tiene desactivadas.",
+      "porDefectoSimple": "Se llevan los que usa el personaje y sus dependencias. Para elegir otros, pasa al modo avanzado.",
       "noExportables_one": "{{count}} addon no se puede llevar: quien importe verá que le falta",
       "noExportables_other": "{{count}} addons no se pueden llevar: quien importe verá que le faltan",
       "motivo": {

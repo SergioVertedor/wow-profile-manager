@@ -121,6 +121,8 @@ export interface Addon {
   version: string | null;
   enlace: string | null;
   dependencias: string[];
+  /** `OptionalDeps` del `.toc`. */
+  dependenciasOpcionales: string[];
   svCuenta: string[];
   svPersonaje: string[];
 }

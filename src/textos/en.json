@@ -320,6 +320,10 @@
       "aviso": "The add-ons' code travels, not just their settings. The game runs it: whoever imports the profile has to trust you. Many add-ons don't allow redistribution: sharing them is your responsibility.",
       "marcarTodas": "Tick all",
       "desmarcarTodas": "Untick all",
+      "marcados_one": "Ticked: {{count}} addon, {{tamano}} uncompressed.",
+      "marcados_other": "Ticked: {{count}} addons, {{tamano}} uncompressed.",
+      "porDefecto": "The ones this character uses start ticked, and so do their dependencies, optional ones too, except those the character has disabled.",
+      "porDefectoSimple": "The ones this character uses and their dependencies are included. To pick others, switch to advanced mode.",
       "noExportables_one": "{{count}} add-on can't be taken: whoever imports will see it's missing",
       "noExportables_other": "{{count}} add-ons can't be taken: whoever imports will see they're missing",
       "motivo": {
