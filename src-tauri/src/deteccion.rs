@@ -68,6 +68,9 @@ pub struct Deteccion {
     /// Carpetas añadidas a mano que ya no son una instalación (movida, borrada, unidad desconectada). Se siguen
     /// enseñando, con su nombre, hasta que el usuario las quita.
     pub no_encontradas: Vec<CarpetaPerdida>,
+    /// Carpetas que existen pero no se pueden leer (permisos, un fichero bloqueado), de cualquier fuente: se avisa con
+    /// el error en vez de darlas por no encontradas (#120).
+    pub ilegibles: Vec<CarpetaIlegible>,
     /// Si las preferencias no se pudieron leer, por qué. Se detecta igual, sin nombres ni carpetas a mano.
     pub preferencias: Option<ErrorNucleo>,
 }
@@ -77,6 +80,16 @@ pub struct Deteccion {
 pub struct CarpetaPerdida {
     pub raiz: PathBuf,
     pub nombre: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CarpetaIlegible {
+    pub raiz: PathBuf,
+    pub fuente: Fuente,
+    pub nombre: Option<String>,
+    /// Qué no se pudo leer y el mensaje del sistema.
+    pub error: ErrorNucleo,
 }
 
 /// Qué pasó al añadir una carpeta a mano.
@@ -171,6 +184,7 @@ pub fn detectar(
     let mut deteccion = Deteccion {
         instalaciones: Vec::new(),
         no_encontradas: Vec::new(),
+        ilegibles: Vec::new(),
         preferencias: None,
     };
     log::info!(
@@ -199,29 +213,35 @@ pub fn detectar(
                     versiones,
                 });
             }
-            // Una carpeta a mano que no se puede leer (unidad desconectada, permisos) no tumba la detección de las
-            // demás: se lista como no encontrada.
-            (Ok(None) | Err(_), Fuente::Manual) => {
+            // Una carpeta a mano que ya no está (movida, unidad desconectada) se lista como no encontrada.
+            (Ok(None), Fuente::Manual) => {
                 log::warn!("{} (Manual): no encontrada", raiz.display());
                 deteccion.no_encontradas.push(CarpetaPerdida {
                     raiz: raiz.clone(),
                     nombre,
                 });
             }
-            // Una ruta del registro o del agente que no es una instalación o no se puede leer se calla en la interfaz,
-            // pero queda en el registro: no tumba la detección de las demás (#115).
+            // Una ruta del registro o del agente que no es una instalación se calla en la interfaz, pero queda en el
+            // registro.
             (Ok(None), Fuente::Registro | Fuente::Battlenet) => {
                 log::info!(
                     "{} ({fuente:?}): no es una instalación, sin {BUILD_INFO}",
                     raiz.display()
                 );
             }
-            (Err(error), Fuente::Registro | Fuente::Battlenet) => {
+            // Existe pero no se puede leer: no tumba la detección de las demás (#115) y se avisa con el motivo (#120).
+            (Err(error), _) => {
                 log::warn!(
                     "{} ({fuente:?}): no se pudo leer: {}",
                     raiz.display(),
                     error.detalle()
                 );
+                deteccion.ilegibles.push(CarpetaIlegible {
+                    raiz: raiz.clone(),
+                    fuente,
+                    nombre,
+                    error,
+                });
             }
         }
     }
@@ -763,6 +783,7 @@ mod tests {
         create_dir_all(&manual).unwrap();
         instalacion_de_prueba(&ilegible);
         instalacion_de_prueba(&manual);
+        let ilegible_raiz = ilegible.clone();
         let mut preferencias = Preferencias::default();
         preferencias.anadir_carpeta(manual.clone());
         let abierto = std::fs::OpenOptions::new()
@@ -778,6 +799,46 @@ mod tests {
         assert_eq!(deteccion.instalaciones.len(), 1);
         assert_eq!(deteccion.instalaciones[0].raiz, manual);
         assert!(deteccion.no_encontradas.is_empty());
+        let [ilegible] = deteccion.ilegibles.as_slice() else {
+            panic!("{:?}", deteccion.ilegibles);
+        };
+        assert_eq!(ilegible.raiz, ilegible_raiz);
+        assert_eq!(ilegible.fuente, Fuente::Registro);
+        assert!(
+            matches!(&ilegible.error, ErrorNucleo::LecturaFallida { ruta, .. } if ruta.ends_with(BUILD_INFO)),
+            "{:?}",
+            ilegible.error
+        );
+    }
+
+    /// Una carpeta a mano que existe pero no se puede leer se avisa como ilegible, no como no encontrada (#120).
+    #[test]
+    #[cfg(windows)]
+    fn una_carpeta_a_mano_ilegible_no_se_da_por_no_encontrada() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SIN_COMPARTIR: u32 = 0;
+
+        let tmp = tempfile::tempdir().unwrap();
+        instalacion_de_prueba(tmp.path());
+        let mut preferencias = Preferencias::default();
+        preferencias.anadir_carpeta(tmp.path().to_path_buf());
+        preferencias.nombrar_instalacion(tmp.path(), Some("Casa".into()));
+        let abierto = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(SIN_COMPARTIR)
+            .open(tmp.path().join(BUILD_INFO))
+            .unwrap();
+
+        let deteccion = detectar(&[], &[], &preferencias);
+        drop(abierto);
+
+        let deteccion = deteccion.unwrap();
+        assert!(deteccion.no_encontradas.is_empty());
+        let [ilegible] = deteccion.ilegibles.as_slice() else {
+            panic!("{:?}", deteccion.ilegibles);
+        };
+        assert_eq!(ilegible.fuente, Fuente::Manual);
+        assert_eq!(ilegible.nombre.as_deref(), Some("Casa"));
     }
 
     #[test]

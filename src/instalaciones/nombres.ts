@@ -11,10 +11,10 @@ export function normalizarNombre(texto: string): string | null {
 
 /**
  * El número de «Instalación N»: su puesto en la lista, primero las encontradas (registro y luego a mano, en orden de
- * alta) y después las no encontradas. Puede cambiar al quitar una: por eso la ruta va siempre al lado.
+ * alta), después las que no se pueden leer y al final las no encontradas. Puede cambiar al quitar una: por eso la ruta va siempre al lado.
  */
 export function numeroDeInstalacion(deteccion: Deteccion, raiz: string): number {
-  const raices = [...deteccion.instalaciones, ...deteccion.noEncontradas].map((i) => i.raiz);
+  const raices = [...deteccion.instalaciones, ...deteccion.ilegibles, ...deteccion.noEncontradas].map((i) => i.raiz);
   return raices.indexOf(raiz) + 1;
 }
 
@@ -43,6 +43,7 @@ export function conNombreDeInstalacion(deteccion: Deteccion, raiz: string, nombr
   return {
     ...deteccion,
     instalaciones: deteccion.instalaciones.map(renombrar),
+    ilegibles: deteccion.ilegibles.map(renombrar),
     noEncontradas: deteccion.noEncontradas.map(renombrar),
   };
 }

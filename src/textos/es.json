@@ -15,6 +15,8 @@
     "titulo": "Personajes",
     "buscando": "Buscando instalaciones de WoW…",
     "ninguna": "No se ha encontrado ninguna instalación de WoW en este equipo.",
+    "ilegibles_one": "No se pudo leer una instalación de WoW. Mira el motivo en Instalaciones.",
+    "ilegibles_other": "No se pudieron leer {{count}} instalaciones de WoW. Mira el motivo en Instalaciones.",
     "versiones": "Versión del juego",
     "build": "Build",
     "addons": "Addons",
@@ -114,7 +116,8 @@
       "battlenet": "Agente de Battle.net"
     },
     "sinVersiones": "sin versiones del juego",
-    "noEncontrada": "No encontrada: la carpeta ya no está, no se puede leer o le falta el fichero .build.info.",
+    "noEncontrada": "No encontrada: la carpeta ya no está o le falta el fichero .build.info.",
+    "ilegible": "No se puede leer: {{motivo}}. Comprueba los permisos de la carpeta o cierra el programa que tenga el fichero abierto.",
     "quitar": "Quitar",
     "quitarEtiqueta": "Quitar {{nombre}} de la lista",
     "ninguna": "Aún no hay ninguna instalación. Añade la carpeta de WoW a mano.",

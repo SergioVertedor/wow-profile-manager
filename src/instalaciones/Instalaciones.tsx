@@ -10,6 +10,7 @@ import {
   nombrarInstalacion,
   quitarCarpeta,
   type Alta,
+  type CarpetaIlegible,
   type CarpetaPerdida,
   type Deteccion,
   type Instalacion,
@@ -117,7 +118,8 @@ type PropsLista = Readonly<{
 
 function Lista({ deteccion, nombrar, quitar }: PropsLista) {
   const { t } = useTranslation();
-  const vacia = deteccion.instalaciones.length === 0 && deteccion.noEncontradas.length === 0;
+  const vacia =
+    deteccion.instalaciones.length === 0 && deteccion.ilegibles.length === 0 && deteccion.noEncontradas.length === 0;
   return (
     <>
       {deteccion.preferencias !== null && (
@@ -132,6 +134,14 @@ function Lista({ deteccion, nombrar, quitar }: PropsLista) {
           <Tarjeta key={instalacion.raiz} deteccion={deteccion} item={instalacion} nombrar={nombrar} quitar={quitar}>
             <p className={css.detalle}>
               {t(`instalaciones.fuente.${instalacion.fuente}`)} · {versiones(t, instalacion)}
+            </p>
+          </Tarjeta>
+        ))}
+        {deteccion.ilegibles.map((ilegible) => (
+          <Tarjeta key={ilegible.raiz} deteccion={deteccion} item={ilegible} nombrar={nombrar} quitar={quitar}>
+            <p className={css.perdida}>
+              <TriangleAlert aria-hidden size={15} strokeWidth={1.75} />
+              {t("instalaciones.ilegible", { motivo: mensajeDeError(t, ilegible.error) })}
             </p>
           </Tarjeta>
         ))}
@@ -150,7 +160,7 @@ function Lista({ deteccion, nombrar, quitar }: PropsLista) {
 
 type PropsTarjeta = Readonly<{
   deteccion: Deteccion;
-  item: Instalacion | CarpetaPerdida;
+  item: Instalacion | CarpetaIlegible | CarpetaPerdida;
   /** Una no encontrada siempre es a mano: el registro solo da las que existen. */
   manual?: boolean;
   nombrar: PropsLista["nombrar"];
