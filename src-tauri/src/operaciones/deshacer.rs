@@ -281,7 +281,8 @@ fn construir(
     let mut fuentes = Vec::new();
     let mut copias = 0;
     let carpetas = original.carpetas.clone();
-    let addons_cambiados = carpetas::cambiados(&original.destino.raiz_version, &carpetas);
+    let addons_cambiados =
+        carpetas::cambiados(&original.destino.raiz_version, &original.id, &carpetas);
     for cambio in &original.cambios {
         actuales.remove(&cambio.ruta.to_lowercase());
         let actual = contenido(&en_disco(&original, cambio)?)?;

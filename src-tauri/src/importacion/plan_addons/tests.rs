@@ -157,6 +157,7 @@ fn pedido(aceptar_cuenta: bool) -> Pedido {
             aceptar: aceptar_cuenta,
         }],
         perfiles: Vec::new(),
+        sustituir: Vec::new(),
     }
 }
 

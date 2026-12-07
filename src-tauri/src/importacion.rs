@@ -10,12 +10,13 @@ mod fusion;
 mod plan_addons;
 
 use crate::deteccion::{self, PersonajeUbicado};
+use crate::disco;
 use crate::error::{ErrorNucleo, MotivoPaquete};
 use crate::modo_edicion;
-use crate::operaciones::{Operaciones, PaqueteImportado, sha256};
+use crate::operaciones::{Operaciones, PaqueteImportado, Visita, sha256};
 use crate::paquetes::{
-    AmbitoEntrada, Categoria, EntradaLeida, ManifiestoLeido, PaqueteLeido, Tipo, leer_carpeta,
-    leer_fichero,
+    AddonLeido, AmbitoEntrada, Categoria, EntradaLeida, ManifiestoLeido, PaqueteLeido, Tipo,
+    leer_fichero, recorrer_carpeta,
 };
 use crate::piezas::{Filtro, Fuente, Quitadas, fuente_de_destino};
 pub use aplicar::ResultadoPersonaje;
@@ -92,6 +93,9 @@ pub struct Pedido {
     /// Qué hacer con cada perfil AceDB que ya existe y es distinto, en cada cuenta. Sin decisión, es un conflicto.
     #[serde(default)]
     pub perfiles: Vec<DecisionPerfil>,
+    /// Ids de las carpetas de addon que el destino ya tiene con otra versión y el jugador quiere sustituir (#126).
+    #[serde(default)]
+    pub sustituir: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -156,16 +160,54 @@ pub struct PlanPersonaje {
     pub addons: Vec<AddonPlan>,
 }
 
-/// Una carpeta de addon del plan: se instala si no hay ninguna con su nombre; si la hay, no se toca.
+/// Una carpeta de addon del plan: se instala si no hay ninguna con su nombre; si la hay, no se toca, salvo que sea ese
+/// addon con otra versión y el jugador pida sustituirlo (#126).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddonPlan {
     pub entrada: String,
     pub addon: String,
-    /// Ya hay algo con ese nombre en `Interface/AddOns`: no se instala.
+    /// Ya hay algo con ese nombre en `Interface/AddOns`.
     pub ya_instalado: bool,
+    /// Lo que hay es ese addon (con su `.toc`) y su versión no es la del paquete, o alguna no se sabe: se puede
+    /// sustituir.
+    pub sustituible: bool,
+    /// El jugador pidió sustituirlo: la carpeta del destino se aparta (para deshacer) y se instala la del paquete.
+    pub sustituir: bool,
+    pub version_instalada: Option<String>,
+    pub version_paquete: Option<String>,
     /// Lo que ocupa la pieza en el paquete.
     pub bytes: u64,
+}
+
+impl AddonPlan {
+    /// Se escribe en el destino: no estaba, o se sustituye.
+    pub fn se_escribe(&self) -> bool {
+        !self.ya_instalado || self.sustituir
+    }
+}
+
+/// Antes de escribir nada: que en el disco de cada destino quepan los addons que se le van a instalar, sin comprimir
+/// (#126).
+fn exigir_espacio_para_addons(
+    plan: &Plan,
+    paquete: &PaqueteLeido,
+    destinos: &[Destino],
+) -> Result<(), ErrorNucleo> {
+    // Por instalación: dos personajes de la misma versión comparten disco.
+    let mut por_instalacion: HashMap<&Path, u64> = HashMap::new();
+    for (personaje, destino) in plan.personajes.iter().zip(destinos) {
+        let necesario = por_instalacion
+            .entry(destino.personaje.raiz_version.as_path())
+            .or_default();
+        for addon in personaje.addons.iter().filter(|a| a.se_escribe()) {
+            *necesario = necesario.saturating_add(paquete.descomprimido(&addon.entrada));
+        }
+    }
+    por_instalacion
+        .into_iter()
+        .filter(|(_, necesario)| *necesario > 0)
+        .try_for_each(|(raiz, necesario)| disco::exigir_espacio(raiz, necesario))
 }
 
 /// Algo que avisar de un fichero de la configuración de addons.
@@ -590,7 +632,7 @@ pub fn planificar(
         plan.no_aplicables.extend(addons.no_aplicables);
     }
     if let (Some(plan), Some(destino)) = (personajes.first_mut(), destinos.first()) {
-        plan.addons = planificar_carpetas(destino, &carpetas);
+        plan.addons = planificar_carpetas(destino, &carpetas, &paquete.manifiesto.addons, pedido);
     }
     Ok(Plan {
         personajes,
@@ -599,14 +641,36 @@ pub fn planificar(
 }
 
 /// Las carpetas de addons, en el primer personaje: son de la instalación, comprobada igual para todos.
-fn planificar_carpetas(destino: &Destino, carpetas: &[&EntradaLeida]) -> Vec<AddonPlan> {
+fn planificar_carpetas(
+    destino: &Destino,
+    carpetas: &[&EntradaLeida],
+    addons_paquete: &[AddonLeido],
+    pedido: &Pedido,
+) -> Vec<AddonPlan> {
     carpetas
         .iter()
         .filter_map(|entrada| {
             let addon = entrada.addon.clone()?;
+            let clave = addon.to_lowercase();
+            let ya_instalado = destino.en_addons.contains(&clave);
+            // Solo un addon que el juego carga (con su `.toc`) tiene versión; otra cosa con ese nombre no se pisa.
+            let instalado = destino.versiones.get(&clave);
+            let version_instalada = instalado.cloned().flatten();
+            let version_paquete = addons_paquete
+                .iter()
+                .find(|a| a.id.eq_ignore_ascii_case(&addon))
+                .and_then(|a| a.version.clone());
+            let otra_version = version_instalada.is_none()
+                || version_paquete.is_none()
+                || version_instalada != version_paquete;
+            let sustituible = ya_instalado && instalado.is_some() && otra_version;
             Some(AddonPlan {
+                sustituir: sustituible && pedido.sustituir.contains(&entrada.id),
                 entrada: entrada.id.clone(),
-                ya_instalado: destino.en_addons.contains(&addon.to_lowercase()),
+                ya_instalado,
+                sustituible,
+                version_instalada,
+                version_paquete,
                 addon,
                 bytes: entrada.bytes,
             })
@@ -941,26 +1005,27 @@ impl PaquetesAbiertos {
         if aplicar::huella(&plan) != huella_vista {
             return Err(ErrorNucleo::PlanCaducado {});
         }
+        exigir_espacio_para_addons(&plan, &paquete, &destinos)?;
         let importado = PaqueteImportado {
             nombre: paquete.manifiesto.perfil.nombre.clone(),
             sha256: paquete.sha256.clone(),
         };
         // Cada carpeta se vuelve a leer del fichero al instalarla, de una en una.
-        let cargar = |id: &str| {
+        let recorrer = |id: &str, visitar: &mut Visita| {
             let entrada = paquete
                 .manifiesto
                 .entradas
                 .iter()
                 .find(|e| e.id == id)
                 .ok_or(ErrorNucleo::PaqueteCambiado {})?;
-            leer_carpeta(&ruta, entrada)
+            recorrer_carpeta(&ruta, entrada, visitar).map(|_| ())
         };
         aplicar::aplicar(
             &plan,
             &destinos,
             &importado,
             operaciones,
-            &cargar,
+            &recorrer,
             juego_en_marcha,
         )
     }
@@ -1089,6 +1154,7 @@ mod tests {
                 })
                 .collect(),
             perfiles: Vec::new(),
+            sustituir: Vec::new(),
         }
     }
 
@@ -1436,5 +1502,69 @@ mod tests {
         );
         assert!(destino.instalados.contains("dominos"));
         assert_eq!(plan.personajes[0].ficheros.len(), 3);
+    }
+
+    /// Sustituir solo se ofrece para un addon de verdad (con su `.toc`) cuya versión no es la del paquete, o no se sabe
+    /// (#126). Y solo se sustituye si el pedido lo pide.
+    #[test]
+    fn sustituir_se_ofrece_solo_con_otra_version_de_un_addon_instalado() {
+        let entrada: EntradaLeida = serde_json::from_value(serde_json::json!({
+            "id": "carpeta-questiedb", "categoria": "addon", "tipo": "carpeta", "ambito": "instalacion",
+            "destino": "addons/QuestieDB", "addon": "QuestieDB", "sha256": "0".repeat(64), "bytes": 1
+        }))
+        .unwrap();
+        let del_paquete: Vec<AddonLeido> = serde_json::from_value(serde_json::json!([
+            { "id": "QuestieDB", "titulo": "QuestieDB", "version": "1.1.10" }
+        ]))
+        .unwrap();
+        let plan = |instalada: Option<Option<&str>>, en_addons: bool, pedido: &Pedido| {
+            let mut destino = destino("1#1", "Goldberg", &[]);
+            if en_addons {
+                destino.en_addons.insert("questiedb".into());
+            }
+            if let Some(version) = instalada {
+                destino
+                    .versiones
+                    .insert("questiedb".into(), version.map(str::to_owned));
+            }
+            let a = planificar_carpetas(&destino, &[&entrada], &del_paquete, pedido).remove(0);
+            (a.ya_instalado, a.sustituible, a.sustituir)
+        };
+        let sin_pedir = Pedido::default();
+        let pidiendo = Pedido {
+            sustituir: vec!["carpeta-questiedb".into()],
+            ..Pedido::default()
+        };
+
+        assert_eq!(
+            plan(None, false, &pidiendo),
+            (false, false, false),
+            "no está"
+        );
+        assert_eq!(
+            plan(None, true, &pidiendo),
+            (true, false, false),
+            "sin .toc: no es un addon"
+        );
+        assert_eq!(
+            plan(Some(Some("1.1.10")), true, &pidiendo),
+            (true, false, false),
+            "misma versión"
+        );
+        assert_eq!(
+            plan(Some(Some("1.0.0")), true, &sin_pedir),
+            (true, true, false),
+            "otra, sin pedir"
+        );
+        assert_eq!(
+            plan(Some(Some("1.0.0")), true, &pidiendo),
+            (true, true, true),
+            "otra, pedida"
+        );
+        assert_eq!(
+            plan(Some(None), true, &pidiendo),
+            (true, true, true),
+            "versión desconocida"
+        );
     }
 }

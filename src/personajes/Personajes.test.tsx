@@ -39,7 +39,7 @@ function pj(carpetaReino: string, carpetaPersonaje: string, texto: string | null
 }
 
 function addon(carpeta: string, titulo: string | null, version: string | null): Addon {
-  return { carpeta, toc: `${carpeta}.toc`, titulo, version, enlace: null, dependencias: [], svCuenta: [], svPersonaje: [] };
+  return { carpeta, toc: `${carpeta}.toc`, titulo, version, enlace: null, dependencias: [], dependenciasOpcionales: [], svCuenta: [], svPersonaje: [] };
 }
 
 const FOREVER: VersionJuego = {

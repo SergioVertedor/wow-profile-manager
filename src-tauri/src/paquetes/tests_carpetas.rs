@@ -32,6 +32,8 @@ fn carpeta(raiz: &Path) -> CarpetaAddon {
     CarpetaAddon {
         id: "carpeta-dominos".into(),
         carpeta: "Dominos".into(),
+        bytes: crate::addon_zip::medir(&origen).unwrap().bytes,
+        ficheros: 2,
         origen,
     }
 }
@@ -99,13 +101,13 @@ fn motivo(leido: Result<PaqueteLeido, ErrorNucleo>) -> MotivoPaquete {
 }
 
 #[test]
-fn una_carpeta_viaja_como_pieza_1_1_y_no_se_queda_en_memoria() {
+fn una_carpeta_viaja_como_pieza_1_2_y_no_se_queda_en_memoria() {
     let tmp = tempfile::tempdir().unwrap();
     let ruta = guardado(tmp.path());
 
     let leido = leer_fichero(&ruta).unwrap();
 
-    assert_eq!(leido.manifiesto.formato.version, "1.1");
+    assert_eq!(leido.manifiesto.formato.version, "1.2");
     let entrada = &leido.manifiesto.entradas[1];
     assert_eq!(
         (
@@ -170,12 +172,11 @@ fn una_carpeta_que_no_se_puede_empaquetar_no_deja_paquete() {
 
 #[test]
 fn una_entrada_de_addon_mal_descrita_no_cumple_el_schema() {
-    let casos: [(&str, Value); 6] = [
+    let casos: [(&str, Value); 5] = [
         ("destino", json!("addons/Otro")),
         ("destino", json!("cuenta/SavedVariables/Dominos.lua")),
         ("ambito", json!("cuenta")),
         ("tipo", json!("fichero")),
-        ("bytes", json!(addon_zip::MAX_BYTES_ADDON + 1)),
         ("perfil", json!("Default")),
     ];
     for (campo, valor) in casos {
@@ -276,4 +277,52 @@ fn una_pieza_de_addon_cambiada_no_cuadra_con_su_hash() {
         None,
     );
     assert_eq!(motivo(leido), MotivoPaquete::PiezaDanada);
+}
+
+/// Medida a mano con un addon real (#126), sin tocarlo: se empaqueta, se lee el paquete y se recorre la carpeta,
+/// todo en una temporal. `WPM_ADDON_REAL` es la carpeta del addon. No corre en la CI.
+#[test]
+#[ignore = "medida manual con un addon real: WPM_ADDON_REAL=<carpeta del addon>"]
+fn medida_con_un_addon_real() {
+    let carpeta_real = PathBuf::from(std::env::var("WPM_ADDON_REAL").expect("WPM_ADDON_REAL"));
+    let medida = crate::addon_zip::medir(&carpeta_real).unwrap();
+    let carpeta = carpeta_real
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let tmp = tempfile::tempdir().unwrap();
+    let ruta = tmp.path().join("real.wowprofile");
+    let inicio = std::time::Instant::now();
+    Paquete::nuevo(perfil(), origen(), Vec::new(), Vec::new())
+        .unwrap()
+        .con_carpetas(vec![CarpetaAddon {
+            id: format!("carpeta-{}", carpeta.to_lowercase()),
+            carpeta,
+            origen: carpeta_real,
+            bytes: medida.bytes,
+            ficheros: medida.ficheros,
+        }])
+        .unwrap()
+        .guardar(&ruta)
+        .unwrap();
+    let empaquetado = inicio.elapsed();
+    let leido = leer_fichero(&ruta).unwrap();
+    let leer = inicio.elapsed() - empaquetado;
+    let entrada = &leido.manifiesto.entradas[0];
+    let mut ficheros = 0;
+    let bytes = recorrer_carpeta(&ruta, entrada, |_, contenido| {
+        ficheros += 1;
+        std::io::copy(contenido, &mut std::io::sink()).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    println!(
+        "sin comprimir {} B en {} ficheros; paquete {} B; empaquetar {empaquetado:?}, leer {leer:?}, recorrer {:?}",
+        medida.bytes,
+        ficheros,
+        std::fs::metadata(&ruta).unwrap().len(),
+        inicio.elapsed() - empaquetado - leer
+    );
+    assert_eq!((bytes, ficheros), (medida.bytes, medida.ficheros));
 }

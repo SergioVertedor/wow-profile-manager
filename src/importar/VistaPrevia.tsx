@@ -7,6 +7,7 @@ import { TriangleAlert } from "lucide-react";
 import ListaQuitadas, { type TextoDeMotivo } from "../comun/ListaQuitadas";
 import {
   pedirPlanImportacion,
+  type AddonPlan,
   type AvisoFichero,
   type ConflictoPerfil,
   type DecisionPerfil,
@@ -34,10 +35,12 @@ type Props = Readonly<{
   pedido: PedidoImportacion;
   /** Decide qué hacer con un perfil que ya existe: el plan se vuelve a pedir con la decisión. */
   decidirPerfil: (decision: DecisionPerfil) => void;
+  /** Marca o desmarca sustituir un addon que el destino tiene con otra versión: el plan se vuelve a pedir. */
+  alternarSustituir: (entrada: string) => void;
   alAplicar: (resultados: ResultadoImportacion[]) => void;
 }>;
 
-export default function VistaPrevia({ resumen, destinos, pedido, decidirPerfil, alAplicar }: Props) {
+export default function VistaPrevia({ resumen, destinos, pedido, decidirPerfil, alternarSustituir, alAplicar }: Props) {
   const { t } = useTranslation();
   const [estado, setEstado] = useState<Estado>({ tipo: "cargando" });
   // Sube tras un fallo al aplicar: el plan se vuelve a pedir, porque el disco pudo cambiar. El fallo se sigue enseñando.
@@ -118,6 +121,7 @@ export default function VistaPrevia({ resumen, destinos, pedido, decidirPerfil, 
           vista={vista}
           pedido={pedido}
           decidirPerfil={decidirPerfil}
+          alternarSustituir={alternarSustituir}
         />
       ))}
       <AplicarImportacion
@@ -153,6 +157,7 @@ function Personaje({
   vista,
   pedido,
   decidirPerfil,
+  alternarSustituir,
 }: Readonly<{
   plan: PlanPersonaje;
   nombreDe: (p: PlanPersonaje) => string;
@@ -160,6 +165,7 @@ function Personaje({
   vista: Plan;
   pedido: PedidoImportacion;
   decidirPerfil: (decision: DecisionPerfil) => void;
+  alternarSustituir: (entrada: string) => void;
 }>) {
   const { t } = useTranslation();
   const nombre = nombreDe(plan);
@@ -211,14 +217,20 @@ function Personaje({
         <div>
           <h3 className={css.grupo}>{t("importar.grupos.addons")}</h3>
           <ul className={css.ficheros}>
-            {plan.addons.map((a) => (
-              <li key={a.entrada}>
-                {a.addon}{" "}
-                <span className={css.secundarioTexto}>
-                  {a.yaInstalado ? t("importar.addonYaInstalado") : t("importar.addonSeInstala")}
-                </span>
-              </li>
-            ))}
+            {plan.addons.map((a) =>
+              a.sustituible ? (
+                <li key={a.entrada}>
+                  <AddonSustituible addon={a} alternar={() => alternarSustituir(a.entrada)} />
+                </li>
+              ) : (
+                <li key={a.entrada}>
+                  {a.addon}{" "}
+                  <span className={css.secundarioTexto}>
+                    {a.yaInstalado ? t("importar.addonYaInstalado") : t("importar.addonSeInstala")}
+                  </span>
+                </li>
+              ),
+            )}
           </ul>
         </div>
       )}
@@ -391,5 +403,27 @@ function PerfilQueExiste({
         </p>
       )}
     </fieldset>
+  );
+}
+
+/** Un addon que el destino ya tiene con otra versión: se ofrece sustituirlo, desmarcado, con aviso (#126). */
+function AddonSustituible({ addon, alternar }: Readonly<{ addon: AddonPlan; alternar: () => void }>) {
+  const { t } = useTranslation();
+  const idAviso = useId();
+  const desconocida = t("importar.sustituir.versionDesconocida");
+  return (
+    <>
+      <label>
+        <input type="checkbox" checked={addon.sustituir} onChange={alternar} aria-describedby={idAviso} />{" "}
+        {t("importar.sustituir.etiqueta", {
+          addon: addon.addon,
+          instalada: addon.versionInstalada ?? desconocida,
+          paquete: addon.versionPaquete ?? desconocida,
+        })}
+      </label>
+      <p id={idAviso} className={css.secundarioTexto}>
+        {t("importar.sustituir.aviso")}
+      </p>
+    </>
   );
 }

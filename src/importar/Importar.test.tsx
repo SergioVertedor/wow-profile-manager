@@ -192,7 +192,7 @@ describe("Importar", () => {
         { raiz: RAIZ, version: "_forever_", cuenta: "1#1", reino: "93", personaje: "Goldberg-Joestar" },
         { raiz: RAIZ, version: "_forever_", cuenta: "1#1", reino: "93", personaje: "Otro" },
       ],
-      pedido: { seleccion: ["macros", "macros-cuenta"], cuentas: [], perfiles: [] },
+      pedido: { seleccion: ["macros", "macros-cuenta"], cuentas: [], perfiles: [], sustituir: [] },
     });
   });
 
@@ -220,6 +220,7 @@ describe("Importar", () => {
       seleccion: ["macros", "macros-cuenta"],
       cuentas: [{ cuenta: "1#1", entrada: "macros-cuenta", aceptar: false }],
       perfiles: [],
+      sustituir: [],
     });
   });
 
@@ -319,6 +320,7 @@ describe("Importar", () => {
       seleccion: ["macros", "carpeta-dominos"],
       cuentas: [],
       perfiles: [],
+      sustituir: [],
     });
   });
 
@@ -525,6 +527,14 @@ describe("Importar", () => {
     expect(screen.getByText("Pasa a usar el diseño «Sanador»")).toBeTruthy();
   });
 
+  const SIN_SUSTITUIR = {
+    bytes: 5_000,
+    sustituible: false,
+    sustituir: false,
+    versionInstalada: null,
+    versionPaquete: null,
+  };
+
   it("las carpetas de addons salen marcadas con su aviso y la vista previa dice cuáles se instalan", async () => {
     const carpeta = (addon: string) => ({
       id: `carpeta-${addon.toLowerCase()}`,
@@ -549,8 +559,17 @@ describe("Importar", () => {
             conflictos: [],
             ficheros: [],
             addons: [
-              { entrada: "carpeta-dominos", addon: "Dominos", yaInstalado: false, bytes: 5_000 },
-              { entrada: "carpeta-details", addon: "Details", yaInstalado: true, bytes: 5_000 },
+              { ...SIN_SUSTITUIR, entrada: "carpeta-dominos", addon: "Dominos", yaInstalado: false },
+              { ...SIN_SUSTITUIR, entrada: "carpeta-details", addon: "Details", yaInstalado: true },
+              {
+                ...SIN_SUSTITUIR,
+                entrada: "carpeta-questiedb",
+                addon: "QuestieDB",
+                yaInstalado: true,
+                sustituible: true,
+                versionInstalada: "1.0.0",
+                versionPaquete: "1.1.10",
+              },
             ],
           },
         ],
@@ -575,9 +594,22 @@ describe("Importar", () => {
     expect(await screen.findByText("— se instala")).toBeTruthy();
     expect(screen.getByText("— ya lo tienes: no se toca")).toBeTruthy();
     const pedido = llamadas.find((l) => l.comando === "plan_importacion")?.argumentos as {
-      pedido: { seleccion: string[] };
+      pedido: { seleccion: string[]; sustituir: string[] };
     };
     expect(pedido.pedido.seleccion).toEqual(["carpeta-dominos", "carpeta-details"]);
+    expect(pedido.pedido.sustituir).toEqual([]);
+
+    // Un addon que tiene con otra versión: se ofrece sustituirlo, desmarcado, con aviso (#126).
+    const sustituir = screen.getByRole("checkbox", { name: /Sustituir QuestieDB \(tienes 1.0.0; el paquete trae 1.1.10\)/ });
+    expect((sustituir as HTMLInputElement).checked).toBe(false);
+    const avisoSustituir = document.getElementById(sustituir.getAttribute("aria-describedby") ?? "")?.textContent;
+    expect(avisoSustituir).toMatch(/Al deshacer la importación vuelve la tuya, salvo que hayas cambiado algo/);
+    fireEvent.click(sustituir);
+    await waitFor(() => {
+      const planes = llamadas.filter((l) => l.comando === "plan_importacion");
+      const ultima = planes[planes.length - 1].argumentos as { pedido: { sustituir: string[] } };
+      expect(ultima.pedido.sustituir).toEqual(["carpeta-questiedb"]);
+    });
   });
 
   it("la configuración de addons va por addon, con los genéricos desmarcados, y un perfil que existe se decide", async () => {
@@ -660,6 +692,7 @@ describe("Importar", () => {
       seleccion: ["macros", "addon-dominos-perfil"],
       cuentas: [],
       perfiles: [{ cuenta: "1#1", entrada: "addon-dominos-perfil", accion: "renombrar" }],
+      sustituir: [],
     });
   });
 });

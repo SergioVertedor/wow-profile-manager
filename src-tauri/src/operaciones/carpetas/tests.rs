@@ -1,6 +1,8 @@
 use super::super::tests::{Escenario, diario_de, escenario};
 use super::super::{Estado, PaqueteImportado};
 use super::*;
+use crate::addon_zip::FicheroAddon;
+use crate::operaciones::sha256;
 use std::cell::Cell;
 use std::fs::{create_dir_all, read_to_string, write};
 
@@ -28,11 +30,20 @@ fn dominos() -> Vec<InstalarCarpeta> {
     vec![InstalarCarpeta {
         carpeta: "Dominos".into(),
         entrada: "carpeta-dominos".into(),
+        sustituir: false,
     }]
 }
 
-fn cargar(_: &str) -> Result<Vec<FicheroAddon>, ErrorNucleo> {
-    Ok(ficheros())
+/// Da los ficheros de `ficheros()` como los daría el paquete, de uno en uno.
+fn dar(lista: Vec<FicheroAddon>, visitar: &mut Visita) -> Result<(), ErrorNucleo> {
+    for fichero in lista {
+        visitar(&fichero.ruta, &mut fichero.contenido.as_slice())?;
+    }
+    Ok(())
+}
+
+fn cargar(_: &str, visitar: &mut Visita) -> Result<(), ErrorNucleo> {
+    dar(ficheros(), visitar)
 }
 
 fn addons(e: &Escenario) -> PathBuf {
@@ -120,13 +131,13 @@ fn una_carpeta_que_ya_existe_aunque_sea_con_otras_mayusculas_no_se_pisa() {
 fn si_la_pieza_cambia_entre_preparar_e_instalar_no_queda_nada_a_medias() {
     let e = escenario();
     let veces = Cell::new(0);
-    let cambia = |_: &str| {
+    let cambia = |_: &str, visitar: &mut Visita| {
         veces.set(veces.get() + 1);
         let mut ficheros = ficheros();
         if veces.get() > 1 {
             ficheros[1].contenido = vec![0; 10];
         }
-        Ok(ficheros)
+        dar(ficheros, visitar)
     };
 
     let resultado = e.operaciones.importar(
@@ -195,6 +206,7 @@ fn una_ruta_del_diario_fuera_de_addons_no_se_usa() {
     let carpeta = CarpetaInstalada {
         ruta: "Interface/AddOns/Dominos".into(),
         entrada: "x".into(),
+        sustituye: false,
         ficheros: vec![FicheroInstalado {
             ruta: "../../../fuera.txt".into(),
             sha256: sha256(b"x"),
@@ -232,12 +244,12 @@ fn una_carpeta_vacia_que_aparece_antes_de_renombrar_no_se_sustituye() {
     let e = escenario();
     let vacia = addons(&e).join("dominos");
     let veces = Cell::new(0);
-    let aparece = |_: &str| {
+    let aparece = |_: &str, visitar: &mut Visita| {
         veces.set(veces.get() + 1);
         if veces.get() == 2 {
             create_dir_all(&vacia).unwrap();
         }
-        Ok(ficheros())
+        dar(ficheros(), visitar)
     };
 
     let resultado = e.operaciones.importar(
@@ -294,5 +306,144 @@ fn una_importacion_posterior_del_mismo_addon_impide_deshacer_la_primera() {
     assert_eq!(
         e.operaciones.plan_deshacer(&primera),
         Err(ErrorNucleo::OperacionPosterior { id: segunda })
+    );
+}
+
+/// Un lector que da unos bytes y después falla, como un paquete que deja de poderse leer a mitad de un fichero.
+struct FallaAMitad(usize);
+
+impl Read for FallaAMitad {
+    fn read(&mut self, destino: &mut [u8]) -> std::io::Result<usize> {
+        if self.0 == 0 {
+            return Err(std::io::Error::other("se cortó"));
+        }
+        let n = self.0.min(destino.len());
+        destino[..n].fill(1);
+        self.0 -= n;
+        Ok(n)
+    }
+}
+
+#[test]
+fn un_fichero_que_no_se_puede_leer_entero_no_deja_nada_a_medias() {
+    let e = escenario();
+    let veces = Cell::new(0);
+    let se_corta = |_: &str, visitar: &mut Visita| {
+        veces.set(veces.get() + 1);
+        if veces.get() == 1 {
+            return dar(ficheros(), visitar);
+        }
+        visitar("Dominos.toc", &mut FallaAMitad(5))
+    };
+
+    let resultado = e.operaciones.importar(
+        &e.personaje,
+        paquete(),
+        Vec::new(),
+        dominos(),
+        &se_corta,
+        || false,
+    );
+
+    assert!(
+        matches!(
+            resultado,
+            Err(ErrorNucleo::OperacionFallida {
+                restaurada: true,
+                ..
+            })
+        ),
+        "{resultado:?}"
+    );
+    assert!(en_addons(&e).is_empty(), "{:?}", en_addons(&e));
+}
+
+/// Al sustituir, si la instalación falla antes de apartar la carpeta del jugador, restaurar no la toca, aunque tenga
+/// ficheros iguales a los del paquete (#126).
+#[test]
+fn si_sustituir_falla_antes_de_apartar_la_carpeta_del_jugador_queda_entera() {
+    let e = escenario();
+    create_dir_all(addons(&e).join("Dominos/Media")).unwrap();
+    write(addons(&e).join("Dominos/Dominos.toc"), "## Title: Dominos").unwrap();
+    write(addons(&e).join("Dominos/mio.lua"), "mio").unwrap();
+    let veces = Cell::new(0);
+    let falla_al_instalar = |_: &str, visitar: &mut Visita| {
+        veces.set(veces.get() + 1);
+        if veces.get() == 1 {
+            return dar(ficheros(), visitar);
+        }
+        visitar("Dominos.toc", &mut FallaAMitad(3))
+    };
+    let sustituir = vec![InstalarCarpeta {
+        sustituir: true,
+        ..dominos().remove(0)
+    }];
+
+    let resultado = e.operaciones.importar(
+        &e.personaje,
+        paquete(),
+        Vec::new(),
+        sustituir,
+        &falla_al_instalar,
+        || false,
+    );
+
+    assert!(
+        matches!(resultado, Err(ErrorNucleo::OperacionFallida { .. })),
+        "{resultado:?}"
+    );
+    assert_eq!(
+        read_to_string(addons(&e).join("Dominos/Dominos.toc")).unwrap(),
+        "## Title: Dominos"
+    );
+    assert_eq!(
+        read_to_string(addons(&e).join("Dominos/mio.lua")).unwrap(),
+        "mio"
+    );
+    assert_eq!(en_addons(&e), ["Dominos"]);
+}
+
+/// Deshacer una sustitución cuando el jugador cambió algo después: lo cambiado se queda, la suya sigue apartada y el
+/// aviso previo lo dice.
+#[test]
+fn deshacer_una_sustitucion_con_cambios_avisa_de_que_la_anterior_no_vuelve() {
+    let e = escenario();
+    create_dir_all(addons(&e).join("Dominos")).unwrap();
+    write(addons(&e).join("Dominos/viejo.lua"), "viejo").unwrap();
+    let sustituir = vec![InstalarCarpeta {
+        sustituir: true,
+        ..dominos().remove(0)
+    }];
+    let id = e
+        .operaciones
+        .importar(
+            &e.personaje,
+            paquete(),
+            Vec::new(),
+            sustituir,
+            &cargar,
+            || false,
+        )
+        .unwrap();
+    write(addons(&e).join("Dominos/nuevo.lua"), "mio").unwrap();
+
+    let plan = e.operaciones.plan_deshacer(&id).unwrap();
+
+    assert!(
+        plan.addons_cambiados
+            .iter()
+            .any(|r| r.ends_with(crate::operaciones::SUFIJO_APARTADA)),
+        "{:?}",
+        plan.addons_cambiados
+    );
+    e.operaciones.deshacer(&id, &plan.huella, || false).unwrap();
+    assert!(addons(&e).join("Dominos/nuevo.lua").exists());
+    let apartada = en_addons(&e)
+        .into_iter()
+        .find(|n| n.ends_with(crate::operaciones::SUFIJO_APARTADA))
+        .expect("la anterior sigue apartada");
+    assert_eq!(
+        read_to_string(addons(&e).join(apartada).join("viejo.lua")).unwrap(),
+        "viejo"
     );
 }

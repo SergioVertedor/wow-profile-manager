@@ -8,18 +8,20 @@
 //! - **Quitar** borra los ficheros que siguen como se instalaron y las carpetas que quedan vacías. Devuelve lo que se
 //!   queda.
 
-use super::{segmento_literal, sha256};
-use crate::addon_zip::{FicheroAddon, ruta_relativa_valida};
+use super::{EscrituraConHash, segmento_literal, sha256_de};
+use crate::addon_zip::ruta_relativa_valida;
 use crate::deteccion::{CARPETA_ADDONS, CARPETA_INTERFACE};
 use crate::disco::es_enlace;
 use crate::error::ErrorNucleo;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::io::Write;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// La temporal no tiene un `.toc` con su nombre: el juego no la carga (`addons.rs`, `nombres_de_toc`).
 const PREFIJO_TEMPORAL: &str = ".wowprofile-";
+/// Lo que lleva detrás la carpeta que se aparta al sustituir.
+pub(crate) const SUFIJO_APARTADA: &str = "-anterior";
 
 /// Lo que dice el diario de una carpeta instalada.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +32,9 @@ pub(super) struct CarpetaInstalada {
     /// El id de la entrada del paquete de la que sale.
     pub entrada: String,
     pub ficheros: Vec<FicheroInstalado>,
+    /// Sustituye a una carpeta que ya había (#126): esa se aparta en `apartada()` y vuelve al deshacer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sustituye: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,18 +52,23 @@ pub struct InstalarCarpeta {
     pub carpeta: String,
     /// El id de la entrada del paquete.
     pub entrada: String,
+    /// Ya hay una carpeta con ese nombre y se sustituye: se aparta y se instala la del paquete.
+    pub sustituir: bool,
 }
 
-/// Lee del paquete los ficheros de una entrada de addon, ya comprobados. Se llama al preparar y otra vez al instalar:
-/// así nunca están todos los addons en memoria.
-pub type Cargar<'a> = dyn Fn(&str) -> Result<Vec<FicheroAddon>, ErrorNucleo> + 'a;
+/// Un fichero de un addon: su ruta relativa (con `/`) y un lector de su contenido.
+pub type Visita<'v> = dyn FnMut(&str, &mut dyn Read) -> Result<(), ErrorNucleo> + 'v;
 
-/// El diario de cada carpeta: tiene que caer en `Interface/AddOns`, sin enlaces en el camino, no existir (sin
-/// distinguir mayúsculas) y no repetirse. Si alguna ya existe, el plan caducó.
+/// Recorre del paquete los ficheros de una entrada de addon, en orden y ya comprobados, sin tenerlos en memoria
+/// (#126). Se llama al preparar y otra vez al instalar.
+pub type Recorrer<'a> = dyn Fn(&str, &mut Visita) -> Result<(), ErrorNucleo> + 'a;
+
+/// El diario de cada carpeta: tiene que caer en `Interface/AddOns`, sin enlaces en el camino y no repetirse. Tiene que
+/// no existir (sin distinguir mayúsculas), o existir si se sustituye: si no, el plan caducó.
 pub(super) fn preparar(
     raiz: &Path,
     carpetas: Vec<InstalarCarpeta>,
-    cargar: &Cargar,
+    recorrer: &Recorrer,
 ) -> Result<Vec<CarpetaInstalada>, ErrorNucleo> {
     let addons = carpeta_addons(raiz)?;
     let mut vistas = HashSet::new();
@@ -67,55 +77,88 @@ pub(super) fn preparar(
         if !segmento_literal(&carpeta.carpeta) || !vistas.insert(carpeta.carpeta.to_lowercase()) {
             return Err(fuera(&carpeta.carpeta));
         }
-        if existe_sin_mayusculas(&addons, &carpeta.carpeta)? {
+        if existe_sin_mayusculas(&addons, &carpeta.carpeta)? != carpeta.sustituir {
             return Err(ErrorNucleo::PlanCaducado {});
         }
-        let ficheros = cargar(&carpeta.entrada)?
-            .iter()
-            .map(|f| FicheroInstalado {
-                ruta: f.ruta.clone(),
-                sha256: sha256(&f.contenido),
-            })
-            .collect();
+        let mut ficheros = Vec::new();
+        recorrer(&carpeta.entrada, &mut |ruta, contenido| {
+            let sha256 =
+                sha256_de(contenido).map_err(|e| ErrorNucleo::lectura(Path::new(ruta), &e))?;
+            ficheros.push(FicheroInstalado {
+                ruta: ruta.to_owned(),
+                sha256,
+            });
+            Ok(())
+        })?;
         preparadas.push(CarpetaInstalada {
             ruta: format!("{CARPETA_INTERFACE}/{CARPETA_ADDONS}/{}", carpeta.carpeta),
             entrada: carpeta.entrada,
             ficheros,
+            sustituye: carpeta.sustituir,
         });
     }
     Ok(preparadas)
 }
 
-/// Instala cada carpeta: la extrae en una temporal y la renombra. Los ficheros tienen que ser los del diario. Para en
-/// el primer fallo; quien llama restaura (`quitar`).
+/// Instala cada carpeta: la extrae en una temporal y la renombra. Los ficheros tienen que ser los del diario. Si
+/// sustituye a otra, esa se aparta antes con un nombre que el juego no carga. Para en el primer fallo; quien llama
+/// restaura (`quitar`).
 pub(super) fn instalar(
     raiz: &Path,
     operacion: &str,
     carpetas: &[CarpetaInstalada],
-    cargar: &Cargar,
+    recorrer: &Recorrer,
 ) -> Result<(), ErrorNucleo> {
     for (n, carpeta) in carpetas.iter().enumerate() {
         let destino = en_disco(raiz, &carpeta.ruta)?;
         let temporal = temporal(&destino, operacion, n);
-        let ficheros = cargar(&carpeta.entrada)?;
-        if !mismos_ficheros(&ficheros, &carpeta.ficheros) {
-            return Err(ErrorNucleo::PlanCaducado {});
-        }
         // `Interface/AddOns` puede no existir aún (una instalación sin addons); la temporal, en cambio, es nueva.
         if let Some(addons) = temporal.parent() {
             std::fs::create_dir_all(addons).map_err(|e| ErrorNucleo::escritura(addons, &e))?;
         }
         std::fs::create_dir(&temporal).map_err(|e| ErrorNucleo::escritura(&temporal, &e))?;
-        for fichero in &ficheros {
-            escribir_nuevo(&temporal, fichero)?;
-        }
-        // Si la carpeta apareció entre medias, no se pisa: con contenido, renombrar fallaría igual.
-        let addons = carpeta_addons(raiz)?;
-        let nombre = destino.file_name().unwrap_or_default().to_string_lossy();
-        if existe_sin_mayusculas(&addons, &nombre)? {
+        // Cada fichero tiene que ser el del diario, en el mismo orden: si no, el paquete cambió.
+        let mut esperados = carpeta.ficheros.iter();
+        recorrer(&carpeta.entrada, &mut |ruta, contenido| {
+            let esperado = esperados
+                .next()
+                .filter(|f| f.ruta == ruta)
+                .ok_or(ErrorNucleo::PlanCaducado {})?;
+            escribir_nuevo(&temporal, esperado, contenido)
+        })?;
+        if esperados.next().is_some() {
             return Err(ErrorNucleo::PlanCaducado {});
         }
-        std::fs::rename(&temporal, &destino).map_err(|e| ErrorNucleo::escritura(&destino, &e))?;
+        // Si la carpeta apareció (o desapareció, al sustituir) entre medias, no se toca: el plan caducó.
+        let addons = carpeta_addons(raiz)?;
+        let nombre = destino.file_name().unwrap_or_default().to_string_lossy();
+        if existe_sin_mayusculas(&addons, &nombre)? != carpeta.sustituye {
+            return Err(ErrorNucleo::PlanCaducado {});
+        }
+        if carpeta.sustituye {
+            sustituir(&temporal, &destino, &apartada(&destino, operacion, n))?;
+        } else {
+            std::fs::rename(&temporal, &destino)
+                .map_err(|e| ErrorNucleo::escritura(&destino, &e))?;
+        }
+    }
+    Ok(())
+}
+
+/// Aparta la carpeta de `destino` en `anterior` y pone `nueva` en su sitio. Si lo segundo falla, la anterior vuelve.
+fn sustituir(nueva: &Path, destino: &Path, anterior: &Path) -> Result<(), ErrorNucleo> {
+    if !sin_enlaces(destino.parent().unwrap_or(destino), destino) {
+        return Err(super::enlace(destino));
+    }
+    std::fs::rename(destino, anterior).map_err(|e| ErrorNucleo::escritura(destino, &e))?;
+    if let Err(e) = std::fs::rename(nueva, destino) {
+        if let Err(vuelta) = std::fs::rename(anterior, destino) {
+            log::warn!(
+                "{}: no se pudo devolver a su sitio: {vuelta}",
+                anterior.display()
+            );
+        }
+        return Err(ErrorNucleo::escritura(destino, &e));
     }
     Ok(())
 }
@@ -135,16 +178,65 @@ pub(super) fn quitar(raiz: &Path, operacion: &str, carpetas: &[CarpetaInstalada]
             &carpeta.ficheros,
             true,
         ));
+        let anterior = apartada(&destino, operacion, n);
+        // Al sustituir, `destino` solo es lo instalado si la anterior está apartada: si no se llegó a apartar (o ya
+        // volvió), `destino` es la carpeta del jugador y no se toca.
+        if carpeta.sustituye && !anterior.exists() {
+            continue;
+        }
         quedan.extend(quitar_de(&destino, &carpeta.ficheros, false));
+        if carpeta.sustituye {
+            quedan.extend(devolver_anterior(&destino, &anterior));
+        }
     }
     quedan
 }
 
+/// Devuelve a su sitio la carpeta que se apartó al sustituir, si se apartó. Solo si lo instalado se quitó entero: si
+/// queda algo cambiado después, la anterior se queda apartada y se dice.
+fn devolver_anterior(destino: &Path, anterior: &Path) -> Option<String> {
+    if !anterior.exists() {
+        return None;
+    }
+    if destino.exists() {
+        return Some(anterior.display().to_string());
+    }
+    std::fs::rename(anterior, destino)
+        .err()
+        .map(|_| anterior.display().to_string())
+}
+
+/// Borra la carpeta apartada de cada sustitución: se llama al borrar la operación del historial, cuando ya no se va a
+/// deshacer. Devuelve lo que no se pudo borrar.
+pub(super) fn borrar_apartadas(
+    raiz: &Path,
+    operacion: &str,
+    carpetas: &[CarpetaInstalada],
+) -> Vec<String> {
+    carpetas
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.sustituye)
+        .filter_map(|(n, carpeta)| {
+            let anterior = apartada(&en_disco(raiz, &carpeta.ruta).ok()?, operacion, n);
+            let borrar = anterior.exists() && !es_enlace(&anterior);
+            (borrar && std::fs::remove_dir_all(&anterior).is_err())
+                .then(|| anterior.display().to_string())
+        })
+        .collect()
+}
+
 /// Lo que se quedará al deshacer, con su ruta en disco, para avisar antes: ficheros que ya no están como se instalaron,
-/// los que se añadieron después y, si la carpeta no se puede recorrer (un enlace dentro, por ejemplo), la carpeta.
-pub(super) fn cambiados(raiz: &Path, carpetas: &[CarpetaInstalada]) -> Vec<String> {
+/// los que se añadieron después y, si la carpeta no se puede recorrer (un enlace dentro, por ejemplo), la carpeta. Si
+/// la carpeta sustituyó a otra y algo se queda, la anterior no puede volver: también se dice.
+pub(super) fn cambiados(
+    raiz: &Path,
+    operacion: &str,
+    carpetas: &[CarpetaInstalada],
+) -> Vec<String> {
     let mut quedan = Vec::new();
-    for carpeta in carpetas {
+    for (n, carpeta) in carpetas.iter().enumerate() {
+        let antes = quedan.len();
         let Ok(destino) = en_disco(raiz, &carpeta.ruta) else {
             quedan.push(carpeta.ruta.clone());
             continue;
@@ -162,12 +254,16 @@ pub(super) fn cambiados(raiz: &Path, carpetas: &[CarpetaInstalada]) -> Vec<Strin
             .filter_map(|f| Some((ruta_de_fichero(&destino, &f.ruta)?, f.sha256.as_str())))
             .collect();
         for actual in actuales {
-            let intacto = instalados.get(&actual).is_some_and(|sha| {
-                std::fs::read(&actual).is_ok_and(|bytes| sha256(&bytes) == *sha)
-            });
+            let intacto = instalados
+                .get(&actual)
+                .is_some_and(|sha| sha256_de_fichero(&actual).is_ok_and(|actual| actual == *sha));
             if !intacto {
                 quedan.push(actual.display().to_string());
             }
+        }
+        let anterior = apartada(&destino, operacion, n);
+        if carpeta.sustituye && quedan.len() > antes && anterior.exists() {
+            quedan.push(anterior.display().to_string());
         }
     }
     quedan
@@ -187,9 +283,9 @@ fn quitar_de(base: &Path, ficheros: &[FicheroInstalado], propia: bool) -> Vec<St
             quedan.push(format!("{}/{}", base.display(), fichero.ruta));
             continue;
         };
-        match std::fs::read(&ruta) {
+        match sha256_de_fichero(&ruta) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Ok(actual) if sha256(&actual) == fichero.sha256 => match std::fs::remove_file(&ruta) {
+            Ok(actual) if actual == fichero.sha256 => match std::fs::remove_file(&ruta) {
                 Ok(()) => quitados += 1,
                 Err(_) => quedan.push(ruta.display().to_string()),
             },
@@ -254,6 +350,13 @@ fn temporal(destino: &Path, operacion: &str, n: usize) -> PathBuf {
     destino.with_file_name(format!("{PREFIJO_TEMPORAL}{operacion}-{n}"))
 }
 
+/// Dónde se aparta la carpeta que se sustituye: junto a ella, con un nombre que el juego no carga.
+fn apartada(destino: &Path, operacion: &str, n: usize) -> PathBuf {
+    destino.with_file_name(format!(
+        "{PREFIJO_TEMPORAL}{operacion}-{n}{SUFIJO_APARTADA}"
+    ))
+}
+
 /// Si en `addons` hay algo que se llame `nombre`, sin distinguir mayúsculas (Windows no las distingue).
 fn existe_sin_mayusculas(addons: &Path, nombre: &str) -> Result<bool, ErrorNucleo> {
     let entradas = match std::fs::read_dir(addons) {
@@ -271,17 +374,18 @@ fn existe_sin_mayusculas(addons: &Path, nombre: &str) -> Result<bool, ErrorNucle
     Ok(false)
 }
 
-fn mismos_ficheros(ficheros: &[FicheroAddon], instalados: &[FicheroInstalado]) -> bool {
-    ficheros.len() == instalados.len()
-        && ficheros
-            .iter()
-            .zip(instalados)
-            .all(|(f, i)| f.ruta == i.ruta && sha256(&f.contenido) == i.sha256)
+fn sha256_de_fichero(ruta: &Path) -> std::io::Result<String> {
+    std::fs::File::open(ruta).and_then(|f| sha256_de(std::io::BufReader::new(f)))
 }
 
-/// Escribe un fichero que no puede existir todavía (`create_new`), con sus carpetas.
-fn escribir_nuevo(base: &Path, fichero: &FicheroAddon) -> Result<(), ErrorNucleo> {
-    let ruta = ruta_de_fichero(base, &fichero.ruta).ok_or_else(|| fuera(&fichero.ruta))?;
+/// Escribe un fichero que no puede existir todavía (`create_new`), con sus carpetas, copiando `contenido` por partes.
+/// Lo escrito tiene que tener el hash del diario: si no, se borra y el plan caducó.
+fn escribir_nuevo(
+    base: &Path,
+    esperado: &FicheroInstalado,
+    contenido: &mut dyn Read,
+) -> Result<(), ErrorNucleo> {
+    let ruta = ruta_de_fichero(base, &esperado.ruta).ok_or_else(|| fuera(&esperado.ruta))?;
     if let Some(padre) = ruta.parent() {
         std::fs::create_dir_all(padre).map_err(|e| ErrorNucleo::escritura(padre, &e))?;
     }
@@ -289,9 +393,34 @@ fn escribir_nuevo(base: &Path, fichero: &FicheroAddon) -> Result<(), ErrorNucleo
     if !sin_enlaces(base, &ruta) {
         return Err(super::enlace(&ruta));
     }
-    std::fs::File::create_new(&ruta)
-        .and_then(|mut f| f.write_all(&fichero.contenido).and_then(|()| f.sync_all()))
+    let fichero =
+        std::fs::File::create_new(&ruta).map_err(|e| ErrorNucleo::escritura(&ruta, &e))?;
+    let resultado = copiar_con_hash(fichero, contenido)
         .map_err(|e| ErrorNucleo::escritura(&ruta, &e))
+        .and_then(|sha256| {
+            (sha256 == esperado.sha256)
+                .then_some(())
+                .ok_or(ErrorNucleo::PlanCaducado {})
+        });
+    if resultado.is_err() {
+        // Ni a medias ni distinto del diario: lo que no se pudo escribir entero, o no es lo esperado, no se queda.
+        if let Err(e) = std::fs::remove_file(&ruta) {
+            log::warn!("{}: no se pudo borrar a medias: {e}", ruta.display());
+        }
+    }
+    resultado
+}
+
+/// Copia `contenido` en `fichero`, lo lleva al disco y devuelve el SHA-256 de lo escrito.
+fn copiar_con_hash(fichero: std::fs::File, contenido: &mut dyn Read) -> std::io::Result<String> {
+    let mut con_hash = EscrituraConHash::new(std::io::BufWriter::new(fichero));
+    std::io::copy(contenido, &mut con_hash)?;
+    let (salida, _, sha256) = con_hash.terminar();
+    salida
+        .into_inner()
+        .map_err(|e| e.into_error())?
+        .sync_all()?;
+    Ok(sha256)
 }
 
 fn fuera(ruta: &str) -> ErrorNucleo {

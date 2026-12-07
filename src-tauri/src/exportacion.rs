@@ -12,14 +12,15 @@ use crate::error::ErrorNucleo;
 use crate::modo_edicion;
 use crate::operaciones::{ahora_rfc3339, segmento_literal};
 use crate::paquetes::{
-    AddonPaquete, Ambito, AmbitoEntrada, CarpetaAddon, Categoria, DeAddon, MARCADOR,
-    MAX_BYTES_ADDONS, Origen, Paquete, Perfil, Pieza, RefAdaptador, Tipo, id_de_addon_valido,
+    AddonPaquete, Ambito, AmbitoEntrada, CarpetaAddon, Categoria, DeAddon, MARCADOR, Origen,
+    Paquete, Perfil, Pieza, RefAdaptador, Tipo, id_de_addon_valido,
 };
 use crate::piezas::{
-    ACTIVADO, FUENTES, Filtro, Fuente, Quitadas, filtrar_addons, filtrar_opciones, lineas_addons,
+    ACTIVADO, DESACTIVADO, FUENTES, Filtro, Fuente, Quitadas, filtrar_addons, filtrar_opciones,
+    lineas_addons,
 };
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 const MAX_NOMBRE: usize = 80;
@@ -82,12 +83,14 @@ struct Disponible {
     carpetas: Vec<CarpetaDisponible>,
 }
 
-/// La carpeta de un addon en uso y lo que ocupa, o por qué no puede viajar.
+/// La carpeta de un addon instalado y lo que ocupa, o por qué no puede viajar.
 struct CarpetaDisponible {
     id: String,
     carpeta: String,
     origen: PathBuf,
     medida: Result<Medida, ErrorAddon>,
+    /// Sale marcada: el personaje la usa o es dependencia de una que usa.
+    marcada: bool,
 }
 
 /// Lo que el jugador pide exportar.
@@ -150,18 +153,31 @@ fn elegir_carpetas(
             }),
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let total: u64 = elegidas.iter().map(|(_, m)| m.bytes).sum();
-    if total > MAX_BYTES_ADDONS {
-        return Err(ErrorNucleo::PaqueteDemasiadoGrande {});
-    }
     Ok(elegidas
         .into_iter()
-        .map(|(c, _)| CarpetaAddon {
+        .map(|(c, m)| CarpetaAddon {
             id: c.id.clone(),
             carpeta: c.carpeta.clone(),
             origen: c.origen.clone(),
+            bytes: m.bytes,
+            ficheros: m.ficheros,
         })
         .collect())
+}
+
+/// El nombre que propone el diálogo de guardar (#129): `<personaje>-<AAAA-MM-DD>.wowprofile`, con el nombre del
+/// personaje en los datos (o el de su carpeta si no se sabe) y la fecha del día.
+pub fn nombre_propuesto(personaje: &PersonajeUbicado, fecha: time::Date) -> String {
+    let nombre = personaje
+        .nombre_en_datos
+        .as_deref()
+        .unwrap_or(&personaje.personaje);
+    nombre_de_fichero(&format!(
+        "{nombre}-{:04}-{:02}-{:02}",
+        fecha.year(),
+        u8::from(fecha.month()),
+        fecha.day()
+    ))
 }
 
 /// `<nombre>.wowprofile` sin los caracteres que Windows no admite. El nombre ya viene validado (no vacío).
@@ -205,7 +221,9 @@ fn disponible(personaje: &PersonajeUbicado, addons: &[Addon]) -> Result<Disponib
             .iter()
             .chain(config.piezas.iter().map(|p| &p.pieza)),
     );
-    let carpetas = carpetas_en_uso(personaje, addons, &en_uso);
+    let desactivados = addons_con_valor(&ficheros, DESACTIVADO);
+    let marcadas = con_dependencias(&en_uso, &desactivados, addons);
+    let carpetas = carpetas_instaladas(personaje, addons, &marcadas);
     Ok(Disponible {
         ficheros,
         apartadas,
@@ -214,17 +232,17 @@ fn disponible(personaje: &PersonajeUbicado, addons: &[Addon]) -> Result<Disponib
     })
 }
 
-/// Las carpetas de los addons instalados que usa el personaje, medidas sin leerlas.
-fn carpetas_en_uso(
+/// Las carpetas de todos los addons instalados, medidas sin leerlas (#126). Salen marcadas las de `marcadas` (en
+/// minúsculas).
+fn carpetas_instaladas(
     personaje: &PersonajeUbicado,
     addons: &[Addon],
-    en_uso: &HashSet<String>,
+    marcadas: &HashSet<String>,
 ) -> Vec<CarpetaDisponible> {
     let raiz = deteccion::carpeta_addons(&personaje.raiz_version);
     let mut ids = HashSet::new();
     addons
         .iter()
-        .filter(|a| en_uso.contains(&a.carpeta.to_lowercase()))
         .map(|a| {
             let origen = raiz.join(&a.carpeta);
             // El formato solo admite carpetas que son un `id` de addon.
@@ -238,9 +256,46 @@ fn carpetas_en_uso(
                 carpeta: a.carpeta.clone(),
                 origen,
                 medida,
+                marcada: marcadas.contains(&a.carpeta.to_lowercase()),
             }
         })
         .collect()
+}
+
+/// `en_uso` (carpetas en minúsculas) más las dependencias instaladas de esos addons, también las indirectas: las
+/// obligatorias y las opcionales del `.toc`. Una opcional que el addon trae dentro (`Ace3`, `LibStub`…) no está
+/// instalada como carpeta y no cuenta, y una que el personaje tiene desactivada en `AddOns.txt` (`desactivados`, en
+/// minúsculas) tampoco: la desactivó a propósito.
+fn con_dependencias(
+    en_uso: &HashSet<String>,
+    desactivados: &HashSet<String>,
+    addons: &[Addon],
+) -> HashSet<String> {
+    let por_carpeta: HashMap<String, &Addon> = addons
+        .iter()
+        .map(|a| (a.carpeta.to_lowercase(), a))
+        .collect();
+    let mut marcadas: HashSet<String> = en_uso.clone();
+    let mut pendientes: Vec<String> = en_uso.iter().cloned().collect();
+    while let Some(carpeta) = pendientes.pop() {
+        let Some(addon) = por_carpeta.get(&carpeta) else {
+            continue;
+        };
+        for dependencia in addon
+            .datos
+            .dependencias
+            .iter()
+            .chain(&addon.datos.dependencias_opcionales)
+        {
+            let dependencia = dependencia.to_lowercase();
+            let cuenta =
+                por_carpeta.contains_key(&dependencia) && !desactivados.contains(&dependencia);
+            if cuenta && marcadas.insert(dependencia.clone()) {
+                pendientes.push(dependencia);
+            }
+        }
+    }
+    marcadas
 }
 
 /// Cómo se llaman en los datos los personajes de su cuenta: los de `profileKeys` y los de las carpetas.
@@ -299,8 +354,9 @@ fn propuesta(disponible: Disponible, juego_abierto: bool) -> Propuesta {
             ambito: AmbitoEntrada::Instalacion,
             bytes: medida.bytes,
             quitadas: Vec::new(),
-            // Marcadas como el resto (#73): quien exporta decide, y la interfaz avisa de los riesgos y la licencia.
-            marcada: true,
+            // Se ofrecen todas; marcadas las que usa el personaje y sus dependencias (#126). Quien exporta decide, y la
+            // interfaz avisa de los riesgos y la licencia.
+            marcada: c.marcada,
             addon: Some(c.carpeta.clone()),
             variable: None,
             perfil: None,
@@ -312,6 +368,8 @@ fn propuesta(disponible: Disponible, juego_abierto: bool) -> Propuesta {
     let carpetas_no_exportables = disponible
         .carpetas
         .iter()
+        // Solo las que habrían salido marcadas: de un addon que el personaje no usa, a quien importe no le falta nada.
+        .filter(|c| c.marcada)
         .filter_map(|c| {
             let motivo = c.medida.as_ref().err()?;
             Some(CarpetaNoExportable {
@@ -404,16 +462,7 @@ fn addons_del_paquete(
 /// ellas.
 fn addons_en_uso<'a>(piezas: impl IntoIterator<Item = &'a Pieza>) -> HashSet<String> {
     let piezas: Vec<&Pieza> = piezas.into_iter().collect();
-    let mut activos: HashSet<String> = piezas
-        .iter()
-        .filter(|p| p.categoria == Categoria::AddonsActivos)
-        .flat_map(|lista| {
-            lineas_addons(&lista.contenido)
-                .filter(|(_, valor)| valor.eq_ignore_ascii_case(ACTIVADO))
-                .map(|(carpeta, _)| carpeta.to_lowercase())
-                .collect::<Vec<_>>()
-        })
-        .collect();
+    let mut activos = addons_con_valor(piezas.iter().copied(), ACTIVADO);
     activos.extend(
         piezas
             .iter()
@@ -422,6 +471,23 @@ fn addons_en_uso<'a>(piezas: impl IntoIterator<Item = &'a Pieza>) -> HashSet<Str
             .map(|d| d.addon.to_lowercase()),
     );
     activos
+}
+
+/// Las carpetas (en minúsculas) que un `AddOns.txt` de `piezas` deja con `valor` (`enabled` o `disabled`).
+fn addons_con_valor<'a>(
+    piezas: impl IntoIterator<Item = &'a Pieza>,
+    valor: &str,
+) -> HashSet<String> {
+    piezas
+        .into_iter()
+        .filter(|p| p.categoria == Categoria::AddonsActivos)
+        .flat_map(|lista| {
+            lineas_addons(&lista.contenido)
+                .filter(|(_, v)| v.eq_ignore_ascii_case(valor))
+                .map(|(carpeta, _)| carpeta.to_lowercase())
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 fn leer_pieza(
@@ -823,21 +889,85 @@ mod tests {
         .unwrap();
     }
 
+    fn addon_con_dependencias(carpeta: &str, obligatorias: &[&str], opcionales: &[&str]) -> Addon {
+        let mut a = addon(carpeta);
+        a.datos.dependencias = obligatorias.iter().map(|d| (*d).to_owned()).collect();
+        a.datos.dependencias_opcionales = opcionales.iter().map(|d| (*d).to_owned()).collect();
+        a
+    }
+
     #[test]
-    fn se_ofrecen_marcadas_las_carpetas_de_los_addons_que_usa_el_personaje() {
+    fn se_marcan_las_dependencias_instaladas_tambien_indirectas_y_opcionales() {
+        let addons = [
+            addon_con_dependencias("Questie", &[], &["QuestieDB", "QuestieTrace", "Ace3"]),
+            addon_con_dependencias("QuestieDB", &["LibBase"], &[]),
+            addon_con_dependencias("LibBase", &["Questie"], &[]),
+            addon("QuestieTrace"),
+            addon("Ajeno"),
+        ];
+        let en_uso = HashSet::from(["questie".to_owned()]);
+
+        let mut marcadas: Vec<String> = con_dependencias(&en_uso, &HashSet::new(), &addons)
+            .into_iter()
+            .collect();
+        marcadas.sort();
+
+        // `Ace3` no está instalado como carpeta; el bucle LibBase → Questie no se repite; `Ajeno` no se marca.
+        assert_eq!(
+            marcadas,
+            ["libbase", "questie", "questiedb", "questietrace"]
+        );
+    }
+
+    #[test]
+    fn las_dependencias_se_buscan_sin_mayusculas() {
+        let addons = [
+            addon_con_dependencias("Dominos_Config", &["DOMINOS"], &[]),
+            addon("Dominos"),
+        ];
+        let en_uso = HashSet::from(["dominos_config".to_owned()]);
+
+        assert!(con_dependencias(&en_uso, &HashSet::new(), &addons).contains("dominos"));
+    }
+
+    #[test]
+    fn una_dependencia_desactivada_por_el_personaje_no_se_marca() {
+        let addons = [
+            addon_con_dependencias("EllesmereUI", &[], &["EllesmereUIChat", "EllesmereUIBags"]),
+            addon("EllesmereUIChat"),
+            addon("EllesmereUIBags"),
+        ];
+        let en_uso = HashSet::from(["ellesmereui".to_owned()]);
+        let desactivados = HashSet::from(["ellesmereuichat".to_owned()]);
+
+        let marcadas = con_dependencias(&en_uso, &desactivados, &addons);
+
+        assert!(marcadas.contains("ellesmereuibags"));
+        assert!(!marcadas.contains("ellesmereuichat"));
+    }
+
+    #[test]
+    fn se_ofrecen_todas_las_carpetas_y_salen_marcadas_las_que_usa_el_personaje() {
         let tmp = tempfile::tempdir().unwrap();
         let pj = personaje(tmp.path());
-        for carpeta in ["Dominos", "Details", "Roto"] {
+        for carpeta in ["Dominos", "Details", "Roto", "RotoSinUso"] {
             instalar(&pj, carpeta);
         }
-        let roto = deteccion::carpeta_addons(&pj.raiz_version).join("Roto");
-        write(roto.join("AUX.lua"), "x").unwrap();
+        for carpeta in ["Roto", "RotoSinUso"] {
+            let roto = deteccion::carpeta_addons(&pj.raiz_version).join(carpeta);
+            write(roto.join("AUX.lua"), "x").unwrap();
+        }
         write(
             pj.carpeta().join("AddOns.txt"),
             "Dominos: enabled\r\nDetails: disabled\r\nRoto: enabled\r\n",
         )
         .unwrap();
-        let addons = [addon("Dominos"), addon("Details"), addon("Roto")];
+        let addons = [
+            addon("Dominos"),
+            addon("Details"),
+            addon("Roto"),
+            addon("RotoSinUso"),
+        ];
 
         let propuesta = propuesta(disponible(&pj, &addons).unwrap(), false);
 
@@ -846,8 +976,13 @@ mod tests {
             .iter()
             .filter(|p| p.categoria == Categoria::Addon)
             .collect();
-        assert_eq!(carpetas.len(), 1);
+        assert_eq!(carpetas.len(), 2);
         let dominos = carpetas[0];
+        let details = carpetas[1];
+        assert_eq!(
+            (details.addon.as_deref(), details.marcada),
+            (Some("Details"), false)
+        );
         assert_eq!(
             (
                 dominos.id.as_str(),
@@ -875,7 +1010,46 @@ mod tests {
     }
 
     #[test]
-    fn solo_con_una_carpeta_el_paquete_es_1_1_y_describe_el_addon() {
+    fn una_carpeta_que_el_personaje_no_usa_viaja_si_se_elige() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pj = personaje(tmp.path());
+        con_version(tmp.path(), &pj);
+        instalar(&pj, "Dominos");
+        instalar(&pj, "OpenMap");
+        write(
+            pj.carpeta().join("AddOns.txt"),
+            "Dominos: enabled
+",
+        )
+        .unwrap();
+        let pedido = Pedido {
+            seleccion: vec!["carpeta-openmap".into()],
+            nombre: "Druida".into(),
+            descripcion: String::new(),
+        };
+        let ruta = tmp.path().join("p.wowprofile");
+
+        paquete(&pj, &pedido).unwrap().guardar(&ruta).unwrap();
+
+        let leido = crate::paquetes::leer_fichero(&ruta).unwrap();
+        let ids: Vec<_> = leido
+            .manifiesto
+            .entradas
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect();
+        assert_eq!(ids, ["carpeta-openmap"]);
+        let addons: Vec<_> = leido
+            .manifiesto
+            .addons
+            .iter()
+            .map(|a| a.id.as_str())
+            .collect();
+        assert_eq!(addons, ["OpenMap"]);
+    }
+
+    #[test]
+    fn solo_con_una_carpeta_el_paquete_es_1_2_y_describe_el_addon() {
         let tmp = tempfile::tempdir().unwrap();
         let pj = personaje(tmp.path());
         con_version(tmp.path(), &pj);
@@ -891,7 +1065,7 @@ mod tests {
         paquete(&pj, &pedido).unwrap().guardar(&ruta).unwrap();
 
         let leido = crate::paquetes::leer_fichero(&ruta).unwrap();
-        assert_eq!(leido.manifiesto.formato.version, "1.1");
+        assert_eq!(leido.manifiesto.formato.version, "1.2");
         let ids: Vec<_> = leido
             .manifiesto
             .entradas
@@ -909,30 +1083,28 @@ mod tests {
     }
 
     #[test]
-    fn las_carpetas_juntas_no_pasan_del_limite_de_addons() {
+    fn el_tamano_no_limita_las_carpetas_y_una_rota_no_se_elige() {
+        // Sin topes de tamaño (#126): tres carpetas de 4 GiB se eligen igual.
         let grande = |n: usize| CarpetaDisponible {
             id: format!("carpeta-{n}"),
             carpeta: format!("A{n}"),
             origen: PathBuf::from("no-se-lee"),
             medida: Ok(Medida {
-                bytes: MAX_BYTES_ADDONS / 2,
+                bytes: 4 * 1024 * 1024 * 1024,
                 ficheros: 1,
             }),
+            marcada: true,
         };
         let carpetas = [grande(1), grande(2), grande(3)];
         let pedir = |ids: &[&str]| ids.iter().map(|i| (*i).to_owned()).collect::<Vec<_>>();
         assert_eq!(
-            elegir_carpetas(&carpetas, &pedir(&["carpeta-1", "carpeta-2"]))
+            elegir_carpetas(&carpetas, &pedir(&["carpeta-1", "carpeta-2", "carpeta-3"]))
                 .unwrap()
                 .len(),
-            2
-        );
-        assert_eq!(
-            elegir_carpetas(&carpetas, &pedir(&["carpeta-1", "carpeta-2", "carpeta-3"])),
-            Err(ErrorNucleo::PaqueteDemasiadoGrande {})
+            3
         );
         let rota = CarpetaDisponible {
-            medida: Err(ErrorAddon::DemasiadoGrande),
+            medida: Err(ErrorAddon::NoSeLee("x".into())),
             ..grande(4)
         };
         assert!(matches!(
@@ -953,6 +1125,32 @@ mod tests {
         assert_eq!(
             paquete(&pj, &pedido).unwrap_err(),
             ErrorNucleo::ExportacionSinVersion {}
+        );
+    }
+
+    #[test]
+    fn el_nombre_propuesto_es_el_personaje_y_la_fecha() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut pj = personaje(tmp.path());
+        let fecha = time::Date::from_calendar_date(2026, time::Month::December, 7).unwrap();
+
+        pj.nombre_en_datos = Some("Goldberg Sp".into());
+        assert_eq!(
+            nombre_propuesto(&pj, fecha),
+            "Goldberg Sp-2026-12-07.wowprofile"
+        );
+
+        pj.nombre_en_datos = None;
+        pj.personaje = "Goldberg-Sp".into();
+        assert_eq!(
+            nombre_propuesto(&pj, fecha),
+            "Goldberg-Sp-2026-12-07.wowprofile"
+        );
+
+        pj.nombre_en_datos = Some("Raro: a/b".into());
+        assert_eq!(
+            nombre_propuesto(&pj, fecha),
+            "Raro_ a_b-2026-12-07.wowprofile"
         );
     }
 

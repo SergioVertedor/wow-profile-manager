@@ -536,6 +536,6 @@ fn el_historial_dice_el_perfil_y_si_esta_a_medias() {
 }
 
 /// Una importación sin carpetas de addons no carga ninguna.
-fn sin_carpetas(_: &str) -> Result<Vec<crate::addon_zip::FicheroAddon>, ErrorNucleo> {
+fn sin_carpetas(_: &str, _: &mut crate::operaciones::Visita) -> Result<(), ErrorNucleo> {
     unreachable!("sin carpetas no se carga nada")
 }

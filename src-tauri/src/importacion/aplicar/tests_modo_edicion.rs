@@ -106,6 +106,7 @@ fn se_lleva_el_diseno_se_aplica_en_dos_personajes_y_se_deshace() {
         seleccion: vec!["modo-edicion".into()],
         cuentas: Vec::new(),
         perfiles: Vec::new(),
+        sustituir: Vec::new(),
     };
     let personajes = || vec![pj(&raiz, "A"), pj(&raiz, "B")];
 

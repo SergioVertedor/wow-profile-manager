@@ -354,11 +354,14 @@ fn exportar<R: tauri::Runtime>(
     pedido: &exportacion::Pedido,
     almacen: &Almacen,
 ) -> Result<Exportacion, error::ErrorNucleo> {
-    let paquete = exportacion::paquete(&ubicar(personaje, almacen)?, pedido)?;
+    let ubicado = ubicar(personaje, almacen)?;
+    let paquete = exportacion::paquete(&ubicado, pedido)?;
+    // La fecha del día en la hora local; si no se sabe la zona horaria, la UTC.
+    let hoy = time::OffsetDateTime::now_local()
+        .unwrap_or_else(|_| time::OffsetDateTime::now_utc())
+        .date();
     let Some(ruta) = selector_de_paquetes(app)
-        .set_file_name(exportacion::nombre_de_fichero(
-            &paquete.manifiesto.perfil.nombre,
-        ))
+        .set_file_name(exportacion::nombre_propuesto(&ubicado, hoy))
         .blocking_save_file()
         .and_then(|c| c.into_path().ok())
     else {

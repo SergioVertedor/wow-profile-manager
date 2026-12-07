@@ -47,6 +47,7 @@ function addon(carpeta: string, titulo: string, version: string, svCuenta: strin
     version,
     enlace: null,
     dependencias: [],
+    dependenciasOpcionales: [],
     svCuenta,
     svPersonaje: [],
   };

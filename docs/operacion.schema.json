@@ -126,9 +126,9 @@
       }
     },
     "carpetas": {
-      "description": "Only in importacion and in the deshacer of one: the addon folders it installed (#73). No copy: the list of files with their hash is enough to remove only what is still as it was installed.",
+      "description": "Only in importacion and in the deshacer of one: the addon folders it installed (#73). No copy: the list of files with their hash is enough to remove only what is still as it was installed. A folder that replaced another (sustituye) moved that one aside, next to it, as Interface/AddOns/.wowprofile-<id>-<n>-anterior; it comes back on undo if what was installed could be removed entirely (#126).",
       "type": "array",
-      "maxItems": 256,
+      "maxItems": 4096,
       "items": {
         "$ref": "#/$defs/carpeta"
       }
@@ -587,9 +587,12 @@
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
         },
+        "sustituye": {
+          "description": "It replaced a folder that was already there; absent means false (#126).",
+          "type": "boolean"
+        },
         "ficheros": {
           "type": "array",
-          "maxItems": 4096,
           "items": {
             "type": "object",
             "additionalProperties": false,

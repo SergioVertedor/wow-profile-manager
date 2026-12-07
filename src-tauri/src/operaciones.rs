@@ -11,7 +11,9 @@ mod deshacer;
 mod historial;
 mod importar;
 
-pub use carpetas::{Cargar, InstalarCarpeta};
+#[cfg(test)]
+pub(crate) use carpetas::SUFIJO_APARTADA;
+pub use carpetas::{InstalarCarpeta, Recorrer, Visita};
 pub use deshacer::PlanDeshacer;
 pub use historial::Historial;
 pub use importar::{AccionImportar, Escritura, PaqueteImportado};
@@ -876,6 +878,41 @@ fn fallida(diario: &Diario, restaurada: bool, error: &ErrorNucleo) -> ErrorNucle
 
 pub(crate) fn sha256(bytes: &[u8]) -> String {
     hexadecimal(&Sha256::digest(bytes))
+}
+
+/// Escribe en `W` y lleva la cuenta de lo escrito: bytes y SHA-256. Para piezas y ficheros que no caben en memoria.
+pub(crate) struct EscrituraConHash<W> {
+    destino: W,
+    hash: Sha256,
+    bytes: u64,
+}
+
+impl<W: std::io::Write> EscrituraConHash<W> {
+    pub(crate) fn new(destino: W) -> Self {
+        Self {
+            destino,
+            hash: Sha256::new(),
+            bytes: 0,
+        }
+    }
+
+    /// El destino, los bytes escritos y su SHA-256.
+    pub(crate) fn terminar(self) -> (W, u64, String) {
+        (self.destino, self.bytes, hexadecimal(&self.hash.finalize()))
+    }
+}
+
+impl<W: std::io::Write> std::io::Write for EscrituraConHash<W> {
+    fn write(&mut self, datos: &[u8]) -> std::io::Result<usize> {
+        let escritos = self.destino.write(datos)?;
+        self.hash.update(&datos[..escritos]);
+        self.bytes += escritos as u64;
+        Ok(escritos)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.destino.flush()
+    }
 }
 
 /// El SHA-256 de todo lo que da `lector`, sin tenerlo entero en memoria.

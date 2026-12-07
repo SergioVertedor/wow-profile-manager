@@ -39,12 +39,12 @@
     },
     "addons": {
       "type": "array",
-      "maxItems": 256,
+      "maxItems": 4096,
       "items": { "$ref": "#/$defs/addon" }
     },
     "entradas": {
       "type": "array",
-      "maxItems": 256,
+      "maxItems": 4096,
       "items": { "$ref": "#/$defs/entrada" }
     }
   },
@@ -96,7 +96,7 @@
         },
         "addon": { "$ref": "#/$defs/idAddon" },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "bytes": { "type": "integer", "minimum": 0, "maximum": 67108864 },
+        "bytes": { "type": "integer", "minimum": 0 },
         "marcadores": {
           "type": "array",
           "uniqueItems": true,

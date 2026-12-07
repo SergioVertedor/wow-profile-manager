@@ -124,7 +124,17 @@ impl Operaciones {
         }
         // `remove_dir_all` no sigue enlaces. No es atómico: si falla a mitad, lo que quede sale como ilegible y se
         // puede volver a borrar a mano; el `WTF` no se toca.
-        std::fs::remove_dir_all(&dir).map_err(|e| ErrorNucleo::escritura(&dir, &e))
+        std::fs::remove_dir_all(&dir).map_err(|e| ErrorNucleo::escritura(&dir, &e))?;
+        // Sin la operación ya no se puede deshacer: las carpetas de addon que se apartaron al sustituir sobran (#126).
+        // Solo después de borrarla: si eso fallara, se podría deshacer y tendrían que seguir ahí.
+        for queda in super::carpetas::borrar_apartadas(
+            &diario.destino.raiz_version,
+            &diario.id,
+            &diario.carpetas,
+        ) {
+            log::warn!("{queda}: no se pudo borrar la carpeta apartada");
+        }
+        Ok(())
     }
 }
 

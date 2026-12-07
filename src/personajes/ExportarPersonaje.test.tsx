@@ -257,7 +257,7 @@ describe("ExportarPersonaje", () => {
       propuesta_exportacion: () => ({
         ...PROPUESTA,
         piezas: [pieza({ id: "macros", categoria: "macros" }), carpeta("Dominos"), carpeta("Details")],
-        carpetasNoExportables: [{ addon: "Enorme", motivo: { codigo: "demasiadoGrande" } }],
+        carpetasNoExportables: [{ addon: "Roto", motivo: { codigo: "enlace", detalle: "Libs" } }],
       }),
       exportar_personaje: () => ({ resultado: "exportada", fichero: "Druida.wowprofile" }),
     });
@@ -270,7 +270,7 @@ describe("ExportarPersonaje", () => {
     expect(aviso).toMatch(/El juego lo ejecuta/);
     expect(aviso).toMatch(/redistribuyan/);
     fireEvent.click(within(addons).getByText(/1 addon no se puede llevar/));
-    expect(within(addons).getByText("Enorme: ocupa más de 64 MiB.")).toBeTruthy();
+    expect(within(addons).getByText("Roto: tiene un enlace o una unión de Windows (Libs).")).toBeTruthy();
 
     fireEvent.click(within(addons).getByRole("button", { name: "Desmarcar todos" }));
     fireEvent.change(within(dialogo).getByRole("textbox", { name: "Nombre del perfil" }), {
@@ -280,6 +280,24 @@ describe("ExportarPersonaje", () => {
 
     await within(dialogo).findByText("Guardado como Druida.wowprofile.");
     expect(llamadas[llamadas.length - 1].argumentos).toMatchObject({ seleccion: ["macros"] });
+  });
+
+  it("las carpetas no marcadas por defecto se ofrecen desmarcadas y el total sigue a lo marcado", async () => {
+    const carpeta = (addon: string, marcada: boolean) =>
+      pieza({ id: `carpeta-${addon.toLowerCase()}`, categoria: "addon", tipo: "carpeta", ambito: "instalacion", addon, marcada });
+    pintar({
+      propuesta_exportacion: () => ({ ...PROPUESTA, piezas: [carpeta("Questie", true), carpeta("OpenMap", false)] }),
+    });
+    const dialogo = await abrirEnAvanzado();
+
+    const addons = within(dialogo).getByRole("region", { name: "Addons" });
+    const openMap = within(addons).getByRole("checkbox", { name: /OpenMap/ });
+    expect((openMap as HTMLInputElement).checked).toBe(false);
+    expect(within(addons).getByText(/^Marcado: 1 addon,/)).toBeTruthy();
+
+    fireEvent.click(openMap);
+
+    expect(within(addons).getByText(/^Marcados: 2 addons,/)).toBeTruthy();
   });
 
   it("dice qué no se puede exportar de cada addon y por qué", async () => {

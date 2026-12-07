@@ -3,6 +3,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import en from "./en.json";
 import es from "./es.json";
 import { crearTextos, iniciarTextos } from ".";
+import { mensajeDeError } from "./errores";
 
 afterEach(() => clearMocks());
 
@@ -15,6 +16,14 @@ describe("textos", () => {
   it("si al español le falta la clave, usa el inglés y nunca la clave", () => {
     const textos = crearTextos("es", { en: { translation: en }, es: { translation: {} } });
     expect(textos.t("cargando")).toBe("Loading…");
+  });
+
+  it("sin sitio en el disco dice las dos cifras en MiB, con el formato del idioma", () => {
+    const error = { codigo: "sinEspacio", datos: { necesario: 2_000 * 1024 * 1024, libre: 1_500 * 1024 * 1024 } };
+    expect(mensajeDeError(crearTextos("es").t, error)).toBe(
+      "No hay sitio en el disco: hacen falta 2000 MiB y quedan 1500 MiB. No se ha escrito nada.",
+    );
+    expect(mensajeDeError(crearTextos("en").t, error)).toMatch(/2,000 MiB are needed and 1,500 MiB are free/);
   });
 
   it("sustituye las marcas por sus datos", () => {

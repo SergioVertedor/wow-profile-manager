@@ -3,6 +3,7 @@ import type { Deteccion, Personaje, ResumenPaquete, VersionJuego } from "../nucl
 import { entradasDeVersion } from "../personajes/seleccion";
 import {
   alternarDestino,
+  alternarSustituir,
   decisionesPendientes,
   marcadosEnCuenta,
   pedidoDe,
@@ -94,7 +95,15 @@ describe("importacion", () => {
       seleccion: ["macros", "macros-cuenta"],
       cuentas: [{ cuenta: "1#1", entrada: "macros-cuenta", aceptar: true }],
       perfiles: [],
+      sustituir: [],
     });
     expect(decisionesPendientes(RESUMEN, new Set(["macros"]), destinos)).toEqual([]);
+  });
+
+  it("sustituir se marca y se desmarca por carpeta y viaja en el pedido", () => {
+    const una = alternarSustituir(new Set(), "carpeta-questiedb");
+    expect([...una]).toEqual(["carpeta-questiedb"]);
+    expect([...alternarSustituir(una, "carpeta-questiedb")]).toEqual([]);
+    expect(pedidoDe(RESUMEN, new Set(), [], new Map(), [], una).sustituir).toEqual(["carpeta-questiedb"]);
   });
 });

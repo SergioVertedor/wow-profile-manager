@@ -44,6 +44,7 @@ export type ErrorNucleo =
   | { codigo: "perfilNoValido"; datos: Record<string, never> }
   | { codigo: "seleccionVacia"; datos: Record<string, never> }
   | { codigo: "paqueteDemasiadoGrande"; datos: Record<string, never> }
+  | { codigo: "sinEspacio"; datos: { necesario: number; libre: number } }
   | { codigo: "addonNoEmpaquetado"; datos: { addon: string; detalle: string } }
   | { codigo: "paqueteInvalido"; datos: { motivo: MotivoPaquete; detalle: string } }
   | { codigo: "versionPaquete"; datos: { version: string } }
@@ -121,6 +122,8 @@ export interface Addon {
   version: string | null;
   enlace: string | null;
   dependencias: string[];
+  /** `OptionalDeps` del `.toc`. */
+  dependenciasOpcionales: string[];
   svCuenta: string[];
   svPersonaje: string[];
 }
@@ -214,9 +217,10 @@ export type TipoPieza = "fichero" | "fichero-filtrado" | "perfil-acedb" | "adapt
 export type AmbitoEntrada = "personaje" | "cuenta" | "instalacion";
 
 /** Por qué la carpeta de un addon no se puede llevar (`ErrorAddon` en `src-tauri/src/addon_zip.rs`). */
-export type MotivoCarpeta =
-  | { codigo: "demasiadoGrande" | "demasiadosFicheros"; detalle?: undefined }
-  | { codigo: "rutaNoValida" | "enlace" | "noSeLee"; detalle: string };
+export type MotivoCarpeta = {
+  codigo: "masDeLoDeclarado" | "rutaNoValida" | "enlace" | "noSeLee";
+  detalle: string;
+};
 
 export interface CarpetaNoExportable {
   addon: string;
@@ -407,6 +411,8 @@ export interface PedidoImportacion {
   seleccion: string[];
   cuentas: DecisionCuenta[];
   perfiles: DecisionPerfil[];
+  /** Carpetas de addon que el destino ya tiene con otra versión y se sustituyen (#126). */
+  sustituir: string[];
 }
 
 export type Cambio = "anadido" | "cambiado" | "quitado";
@@ -472,8 +478,14 @@ export interface PlanPersonaje {
 export interface AddonPlan {
   entrada: string;
   addon: string;
-  /** Ya hay algo con ese nombre en `Interface/AddOns`: no se toca. */
+  /** Ya hay algo con ese nombre en `Interface/AddOns`. */
   yaInstalado: boolean;
+  /** Es ese addon con otra versión (o sin saberla): se puede sustituir. */
+  sustituible: boolean;
+  /** Se sustituye: se pidió. */
+  sustituir: boolean;
+  versionInstalada: string | null;
+  versionPaquete: string | null;
   bytes: number;
 }
 
