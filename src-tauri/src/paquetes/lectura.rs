@@ -1,14 +1,14 @@
 //! Leer un `.wowprofile` según «Leer un paquete de forma segura» (`docs/wowprofile-format.md`), pasos 1–5. El paso 6
 //! (cada `destino` a una ruta real) necesita el personaje destino y lo hace Importación. Nada de lo que trae el paquete
 //! se usa como ruta: el contenido queda en memoria, por `id`. Las piezas de addon (formato 1.1) no: se comprueban de una
-//! en una al leer y se sueltan; se vuelven a leer del fichero al instalarlas.
+//! en una al leer, por partes y sin topes de tamaño (#126), y se vuelven a leer del fichero al instalarlas.
 
 use super::{
-    AmbitoEntrada, CARPETA_DATOS, Categoria, MANIFIESTO, MAX_BYTES_ADDONS, MAX_BYTES_PIEZA,
-    MAX_BYTES_TOTAL, MAX_CLAVES_QUITADAS, MAX_DEPENDENCIAS, MAX_ENLACE, MAX_PIEZAS, MAX_TITULO,
-    MAX_VERSION, NOMBRE_FORMATO, PREFIJO_DESTINO_ADDONS, Tipo, id_de_addon_valido,
+    AmbitoEntrada, CARPETA_DATOS, Categoria, MANIFIESTO, MAX_BYTES_PIEZA, MAX_BYTES_TOTAL,
+    MAX_CLAVES_QUITADAS, MAX_DEPENDENCIAS, MAX_ENLACE, MAX_PIEZAS, MAX_TITULO, MAX_VERSION,
+    NOMBRE_FORMATO, PREFIJO_DESTINO_ADDONS, Tipo, id_de_addon_valido,
 };
-use crate::addon_zip::{self, FicheroAddon, MAX_BYTES_ADDON};
+use crate::addon_zip::{self, ErrorAddon};
 use crate::error::{ErrorNucleo, MotivoPaquete};
 use crate::operaciones::{sha256, sha256_de};
 use serde::de::IntoDeserializer;
@@ -21,12 +21,9 @@ use zip::ZipArchive;
 
 /// `manifest.json` como mucho (paso 2).
 const MAX_BYTES_MANIFIESTO: u64 = 1024 * 1024;
-/// El `.wowprofile` entero: las piezas comprimidas no pasan de su tamaño sin comprimir más un margen para el ZIP y el
-/// manifiesto. Lo que pase de aquí no se lee.
-const MAX_BYTES_FICHERO: u64 = MAX_BYTES_TOTAL as u64 + MAX_BYTES_ADDONS + 4 * MAX_BYTES_MANIFIESTO;
 const MAYOR_ADMITIDA: &str = "1";
-/// La versión menor más nueva que entiende esta app.
-const MENOR_CONOCIDA: u32 = 1;
+/// La versión menor más nueva que entiende esta app. La 1.2 solo quita los topes de las piezas de addon (#126).
+const MENOR_CONOCIDA: u32 = 2;
 /// La que añade las piezas de addon.
 const MENOR_CON_ADDONS: u32 = 1;
 const MAX_NOMBRE_PERFIL: usize = 80;
@@ -92,11 +89,18 @@ pub struct PaqueteLeido {
     pub sha256: String,
     pub manifiesto: ManifiestoLeido,
     piezas: HashMap<String, Vec<u8>>,
+    /// Lo que ocupa sin comprimir cada pieza de addon, por `id`: lo que hará falta en disco al instalarla.
+    descomprimido: HashMap<String, u64>,
 }
 
 impl PaqueteLeido {
     pub fn pieza(&self, id: &str) -> Option<&[u8]> {
         self.piezas.get(id).map(Vec::as_slice)
+    }
+
+    /// Lo que ocupará en disco la pieza de addon `id` al instalarla (0 si no es de addon).
+    pub fn descomprimido(&self, id: &str) -> u64 {
+        self.descomprimido.get(id).copied().unwrap_or_default()
     }
 
     /// Un paquete ya «leído» sin pasar por un ZIP, para probar lo que viene después de leerlo.
@@ -109,6 +113,7 @@ impl PaqueteLeido {
                 .iter()
                 .map(|(id, bytes)| ((*id).to_owned(), bytes.to_vec()))
                 .collect(),
+            descomprimido: HashMap::new(),
         }
     }
 }
@@ -213,20 +218,12 @@ fn invalido(motivo: MotivoPaquete, detalle: impl Into<String>) -> ErrorNucleo {
     }
 }
 
-/// Lee el fichero sin pasar del tamaño máximo y lo comprueba entero, sin cargarlo en memoria: con addons puede ocupar
-/// cientos de MiB.
+/// Lee el fichero y lo comprueba entero, sin cargarlo en memoria: con addons puede ocupar cientos de MiB. Sin tope de
+/// tamaño (#126): lo que se tiene en memoria (manifiesto y piezas de configuración) tiene los suyos.
 pub fn leer_fichero(ruta: &Path) -> Result<PaqueteLeido, ErrorNucleo> {
     let lectura = |e: std::io::Error| ErrorNucleo::lectura(ruta, &e);
     let mut fichero = std::fs::File::open(ruta).map_err(lectura)?;
-    if fichero.metadata().map_err(lectura)?.len() > MAX_BYTES_FICHERO {
-        return Err(invalido(MotivoPaquete::DemasiadoGrande, ""));
-    }
-    // El fichero puede crecer mientras se calcula el hash: si pasa del máximo, no se lee.
-    let hash =
-        sha256_de(BufReader::new((&fichero).take(MAX_BYTES_FICHERO + 1))).map_err(lectura)?;
-    if fichero.stream_position().map_err(lectura)? > MAX_BYTES_FICHERO {
-        return Err(invalido(MotivoPaquete::DemasiadoGrande, ""));
-    }
+    let hash = sha256_de(BufReader::new(&fichero)).map_err(lectura)?;
     fichero.seek(SeekFrom::Start(0)).map_err(lectura)?;
     leer_zip(BufReader::new(fichero), hash, MAX_BYTES_TOTAL as u64)
 }
@@ -258,11 +255,15 @@ fn leer_zip<R: Read + Seek>(
     }
     let manifiesto = leer_manifiesto(&mut zip)?;
     comprobar_nombres(&mut zip, &manifiesto)?;
-    let piezas = leer_piezas(&mut zip, &manifiesto, maximo_total)?;
+    let PiezasLeidas {
+        piezas,
+        descomprimido,
+    } = leer_piezas(&mut zip, &manifiesto, maximo_total)?;
     Ok(PaqueteLeido {
         sha256,
         manifiesto,
         piezas,
+        descomprimido,
     })
 }
 
@@ -501,7 +502,6 @@ fn validar_carpeta(entrada: &EntradaLeida) -> Result<(), String> {
         destino.as_deref() == Some(entrada.destino.as_str()),
         "destino",
     )?;
-    exigir(entrada.bytes <= MAX_BYTES_ADDON, "bytes")?;
     let sin_extras = entrada.marcadores.is_none()
         && entrada.claves_quitadas.is_none()
         && entrada.variable.is_none()
@@ -684,55 +684,104 @@ fn comprobar_nombres<R: Read + Seek>(
     Ok(())
 }
 
-/// Pasos 4 y 5: cada pieza sin pasar de sus `bytes` + 1 ni del total, y con su tamaño y su hash. Las de addon llevan
-/// su propio total y además tienen que ser un ZIP de addon seguro; no se guardan.
-/// `maximo_total` es el límite del formato; los tests lo bajan para no tener que fabricar 128 MiB.
+/// Lo que queda de leer las piezas: las de configuración, en memoria, y lo que ocupa sin comprimir cada pieza de addon.
+struct PiezasLeidas {
+    piezas: HashMap<String, Vec<u8>>,
+    descomprimido: HashMap<String, u64>,
+}
+
+/// Pasos 4 y 5: cada pieza sin pasar de sus `bytes` + 1, y con su tamaño y su hash. Las de configuración, en memoria y
+/// sin pasar del total; las de addon, por partes y sin tope, y además tienen que ser un ZIP de addon seguro: no se
+/// guardan. `maximo_total` es el límite del formato; los tests lo bajan para no tener que fabricar 128 MiB.
 fn leer_piezas<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     manifiesto: &ManifiestoLeido,
     maximo_total: u64,
-) -> Result<HashMap<String, Vec<u8>>, ErrorNucleo> {
+) -> Result<PiezasLeidas, ErrorNucleo> {
     let mut piezas = HashMap::new();
+    let mut descomprimido = HashMap::new();
     let mut total: u64 = 0;
-    let mut total_addons: u64 = 0;
     for entrada in &manifiesto.entradas {
-        let contenido = leer_pieza(zip, entrada)?;
-        let nombre = || format!("{CARPETA_DATOS}{}", entrada.id);
         if es_de_addon(entrada) {
-            total_addons += entrada.bytes;
-            if total_addons > MAX_BYTES_ADDONS {
-                return Err(invalido(MotivoPaquete::TotalDemasiadoGrande, nombre()));
-            }
-            addon_zip::leer(&contenido).map_err(|e| {
-                invalido(MotivoPaquete::AddonNoValido, format!("{}: {e}", nombre()))
-            })?;
+            let bytes = comprobar_carpeta(zip, entrada, |_, _| Ok(()))?;
+            descomprimido.insert(entrada.id.clone(), bytes);
             continue;
         }
+        let contenido = leer_pieza(zip, entrada)?;
         total += entrada.bytes;
         if total > maximo_total {
-            return Err(invalido(MotivoPaquete::TotalDemasiadoGrande, nombre()));
+            return Err(invalido(
+                MotivoPaquete::TotalDemasiadoGrande,
+                format!("{CARPETA_DATOS}{}", entrada.id),
+            ));
         }
         piezas.insert(entrada.id.clone(), contenido);
     }
-    Ok(piezas)
+    Ok(PiezasLeidas {
+        piezas,
+        descomprimido,
+    })
 }
 
-/// Los ficheros de una pieza de addon, leídos otra vez del `.wowprofile` al instalarla: con su tamaño, su hash y las
-/// reglas del ZIP de addon comprobados de nuevo, porque el fichero pudo cambiar desde que se abrió.
-pub fn leer_carpeta(ruta: &Path, entrada: &EntradaLeida) -> Result<Vec<FicheroAddon>, ErrorNucleo> {
+/// Recorre los ficheros de una pieza de addon, leída otra vez del `.wowprofile` al instalarla: con su tamaño, su hash
+/// y las reglas del ZIP de addon comprobados de nuevo, porque el fichero pudo cambiar desde que se abrió. Devuelve lo
+/// que ocupa sin comprimir.
+pub fn recorrer_carpeta(
+    ruta: &Path,
+    entrada: &EntradaLeida,
+    visitar: impl FnMut(&str, &mut dyn Read) -> Result<(), ErrorNucleo>,
+) -> Result<u64, ErrorNucleo> {
     if !es_de_addon(entrada) {
         return Err(invalido(MotivoPaquete::AddonNoValido, entrada.id.clone()));
     }
     let fichero = std::fs::File::open(ruta).map_err(|e| ErrorNucleo::lectura(ruta, &e))?;
     let mut zip = ZipArchive::new(BufReader::new(fichero))
         .map_err(|e| invalido(MotivoPaquete::NoEsZip, e.to_string()))?;
-    let contenido = leer_pieza(&mut zip, entrada)?;
-    addon_zip::leer(&contenido).map_err(|e| {
-        invalido(
-            MotivoPaquete::AddonNoValido,
-            format!("{CARPETA_DATOS}{}: {e}", entrada.id),
-        )
+    comprobar_carpeta(&mut zip, entrada, visitar)
+}
+
+/// Una pieza de addon: su tamaño y su hash, leyéndola por partes, y después su ZIP, en su sitio dentro del paquete
+/// (`stored`), sin copiarlo.
+fn comprobar_carpeta<R: Read + Seek>(
+    zip: &mut ZipArchive<R>,
+    entrada: &EntradaLeida,
+    visitar: impl FnMut(&str, &mut dyn Read) -> Result<(), ErrorNucleo>,
+) -> Result<u64, ErrorNucleo> {
+    let nombre = format!("{CARPETA_DATOS}{}", entrada.id);
+    let ilegible = |e: &dyn std::fmt::Display| {
+        invalido(MotivoPaquete::PiezaIlegible, format!("{nombre}: {e}"))
+    };
+    let (hash, leidos) = {
+        let fichero = zip.by_name(&nombre).map_err(|e| ilegible(&e))?;
+        let tope = entrada.bytes.saturating_add(1);
+        let mut contada = fichero.take(tope);
+        let hash = sha256_de(&mut contada).map_err(|e| ilegible(&e))?;
+        (hash, tope - contada.limit())
+    };
+    if leidos > entrada.bytes {
+        return Err(invalido(MotivoPaquete::PiezaDemasiadoGrande, nombre));
+    }
+    if leidos != entrada.bytes || hash != entrada.sha256 {
+        return Err(invalido(MotivoPaquete::PiezaDanada, nombre));
+    }
+    // Solo una pieza `stored` se puede leer en su sitio; el formato las escribe así.
+    let en_su_sitio = zip
+        .by_name_seek(&nombre)
+        .map_err(|e| invalido(MotivoPaquete::AddonNoValido, format!("{nombre}: {e}")))?;
+    addon_zip::recorrer(en_su_sitio, visitar).map_err(|e| match e {
+        ErrorNucleo::PaqueteInvalido {
+            motivo: MotivoPaquete::AddonNoValido,
+            detalle,
+        } => invalido(MotivoPaquete::AddonNoValido, format!("{nombre}: {detalle}")),
+        otro => otro,
     })
+}
+
+/// Lo que no cumple las reglas del ZIP de addon invalida el paquete.
+impl From<ErrorAddon> for ErrorNucleo {
+    fn from(error: ErrorAddon) -> Self {
+        invalido(MotivoPaquete::AddonNoValido, error.to_string())
+    }
 }
 
 /// Una pieza sin pasar de sus `bytes` + 1, con su tamaño y su hash comprobados.
@@ -747,7 +796,7 @@ fn leer_pieza<R: Read + Seek>(
     let fichero = zip.by_name(&nombre).map_err(|e| ilegible(&e))?;
     let mut contenido = Vec::new();
     fichero
-        .take(entrada.bytes + 1)
+        .take(entrada.bytes.saturating_add(1))
         .read_to_end(&mut contenido)
         .map_err(|e| ilegible(&e))?;
     if contenido.len() as u64 > entrada.bytes {
@@ -919,7 +968,7 @@ mod tests {
     #[test]
     fn una_menor_mas_nueva_ignora_lo_desconocido_y_lo_marca() {
         let bytes = con_manifiesto(|m| {
-            m["formato"]["version"] = json!("1.2");
+            m["formato"]["version"] = json!("1.3");
             m["novedad"] = json!(true);
             m["entradas"][0]["categoria"] = json!("tablero");
             m["entradas"][0]["tipo"] = json!("parche");
@@ -933,8 +982,8 @@ mod tests {
     }
 
     #[test]
-    fn en_la_1_0_y_la_1_1_una_categoria_o_un_tipo_desconocidos_no_cumplen_el_schema() {
-        for version in ["1.0", "1.1"] {
+    fn en_las_versiones_conocidas_una_categoria_o_un_tipo_desconocidos_no_cumplen_el_schema() {
+        for version in ["1.0", "1.1", "1.2"] {
             for (campo, valor) in [("categoria", "tablero"), ("tipo", "parche")] {
                 let bytes = con_manifiesto(|m| {
                     m["formato"]["version"] = json!(version);
@@ -1028,20 +1077,6 @@ mod tests {
         let mas_larga_declarada = con_manifiesto(|m| m["entradas"][1]["bytes"] = json!(5));
         for bytes in [otro_hash, mas_larga_declarada] {
             assert_eq!(motivo(&bytes), MotivoPaquete::PiezaDanada);
-        }
-    }
-
-    #[test]
-    fn un_fichero_mayor_que_el_maximo_no_se_lee() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ruta = tmp.path().join("enorme.wowprofile");
-        let fichero = std::fs::File::create(&ruta).unwrap();
-        fichero.set_len(MAX_BYTES_FICHERO + 1).unwrap();
-        match leer_fichero(&ruta) {
-            Err(ErrorNucleo::PaqueteInvalido { motivo, .. }) => {
-                assert_eq!(motivo, MotivoPaquete::DemasiadoGrande);
-            }
-            otro => panic!("{otro:?}"),
         }
     }
 

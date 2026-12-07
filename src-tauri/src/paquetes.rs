@@ -5,13 +5,13 @@
 mod lectura;
 
 use lectura::id_de_entrada_valido;
-pub use lectura::{EntradaLeida, ManifiestoLeido, PaqueteLeido, leer_carpeta, leer_fichero};
+pub use lectura::{EntradaLeida, ManifiestoLeido, PaqueteLeido, leer_fichero, recorrer_carpeta};
 
-use crate::addon_zip;
 use crate::error::ErrorNucleo;
 use crate::escritura::escribir_atomico_con;
-use crate::operaciones::{segmento_literal, sha256};
+use crate::operaciones::{EscrituraConHash, segmento_literal, sha256};
 use crate::piezas::{Quitadas, todas_las_claves};
+use crate::{addon_zip, disco};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::{BufWriter, Seek, Write};
@@ -21,18 +21,19 @@ use zip::{CompressionMethod, ZipWriter};
 
 const NOMBRE_FORMATO: &str = "wowprofile";
 const VERSION_FORMATO: &str = "1.0";
-/// La de los paquetes que llevan addons. Uno sin addons sigue siendo 1.0.
-const VERSION_FORMATO_ADDONS: &str = "1.1";
+/// La de los paquetes que llevan addons: 1.2 quita los topes de tamaño de las piezas de addon (#126). Uno sin addons
+/// sigue siendo 1.0.
+const VERSION_FORMATO_ADDONS: &str = "1.2";
 const MANIFIESTO: &str = "manifest.json";
 const CARPETA_DATOS: &str = "datos/";
-/// Límites del formato 1.0: piezas, bytes por pieza y bytes de todas juntas.
-const MAX_PIEZAS: usize = 256;
+/// Entradas del paquete. Una cota contra manifiestos absurdos, no un tope de lo que viaja: cada addon es una entrada, y
+/// una instalación real tiene ~100 addons y ~60 piezas de configuración (#126).
+pub(crate) const MAX_PIEZAS: usize = 4096;
+/// Bytes por pieza de configuración y de todas juntas (no las de addon): se tienen en memoria.
 pub const MAX_BYTES_PIEZA: usize = 32 * 1024 * 1024;
 /// Texto que el formato reserva para sus marcadores: lo que ya lo trae no viaja.
 pub const MARCADOR: &[u8] = b"@@WOWPROFILE:";
 const MAX_BYTES_TOTAL: usize = 128 * 1024 * 1024;
-/// Las piezas de addon juntas (formato 1.1). Van aparte de las 128 MiB: no se cargan todas en memoria.
-pub const MAX_BYTES_ADDONS: u64 = 512 * 1024 * 1024;
 /// El `destino` de una pieza de addon es `addons/<carpeta>`.
 pub const PREFIJO_DESTINO_ADDONS: &str = "addons/";
 /// El schema no admite más nombres en `claves_quitadas`.
@@ -102,6 +103,9 @@ pub struct CarpetaAddon {
     /// Nombre de la carpeta en `Interface/AddOns`, ya validado como `id` de addon.
     pub carpeta: String,
     pub origen: PathBuf,
+    /// Lo que ocupa sin comprimir y sus ficheros: con ellos se acota lo que ocupará su ZIP, para el espacio en disco.
+    pub bytes: u64,
+    pub ficheros: usize,
 }
 
 /// Una pieza con su contenido, tal como sale de Exportación.
@@ -306,7 +310,7 @@ impl Paquete {
         })
     }
 
-    /// Añade carpetas de addons: el paquete pasa a ser 1.1. Su tamaño se comprueba al empaquetarlas.
+    /// Añade carpetas de addons: el paquete pasa a ser 1.2.
     pub fn con_carpetas(mut self, carpetas: Vec<CarpetaAddon>) -> Result<Self, ErrorNucleo> {
         if self.manifiesto.entradas.len() + carpetas.len() > MAX_PIEZAS {
             return Err(ErrorNucleo::PaqueteDemasiadoGrande {});
@@ -332,6 +336,21 @@ impl Paquete {
         Ok(self)
     }
 
+    /// Lo que puede ocupar el `.wowprofile`, por arriba: todo sin comprimir, más lo que `deflate` puede añadir a lo que
+    /// no comprime (menos de un 1 %) y las cabeceras de cada entrada y de cada fichero de los addons (dos por fichero,
+    /// con su nombre: menos de 1 KiB).
+    fn bytes_maximos(&self) -> u64 {
+        const CABECERAS_POR_FICHERO: u64 = 1024;
+        let datos: u64 = self.datos.iter().map(|d| d.len() as u64).sum();
+        let carpetas: u64 = self.carpetas.iter().map(|c| c.bytes).sum();
+        let ficheros =
+            self.datos.len() + 1 + self.carpetas.iter().map(|c| c.ficheros + 1).sum::<usize>();
+        let contenido = datos.saturating_add(carpetas);
+        contenido
+            .saturating_add(contenido / 100)
+            .saturating_add((ficheros as u64).saturating_mul(CABECERAS_POR_FICHERO))
+    }
+
     /// El `.wowprofile` en memoria, para los tests.
     #[cfg(test)]
     pub fn a_zip(&self) -> Result<Vec<u8>, ErrorNucleo> {
@@ -340,8 +359,9 @@ impl Paquete {
     }
 
     /// Escribe el paquete en `ruta` a través de un temporal: un fallo no deja un `.wowprofile` a medias. Las carpetas
-    /// de addons se empaquetan de una en una, sin tener el paquete entero en memoria.
+    /// de addons se empaquetan de una en una, sin tener el paquete entero en memoria. Antes, comprueba que cabe.
     pub fn guardar(&self, ruta: &Path) -> Result<(), ErrorNucleo> {
+        disco::exigir_espacio(ruta, self.bytes_maximos())?;
         escribir_atomico_con(ruta, |fichero| {
             self.escribir(BufWriter::new(fichero), ruta)?
                 .into_inner()
@@ -358,40 +378,51 @@ impl Paquete {
             SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
         // Un ZIP de addon ya va comprimido: comprimirlo otra vez solo gasta tiempo.
         let tal_cual = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-        let mut zip = ZipWriter::new(salida);
-        let mut anadir = |nombre: String, bytes: &[u8], opciones: SimpleFileOptions| {
-            zip.start_file(nombre, opciones)
-                .and_then(|()| zip.write_all(bytes).map_err(Into::into))
-                .map_err(|e| fallo(&e))
-        };
+        // ZIP64 solo si una pieza o el paquete pasan de 4 GiB.
+        let mut zip = ZipWriter::new(salida).set_auto_large_file();
         for (entrada, bytes) in self.manifiesto.entradas.iter().zip(&self.datos) {
-            anadir(format!("{CARPETA_DATOS}{}", entrada.id), bytes, comprimido)?;
+            anadir(
+                &mut zip,
+                format!("{CARPETA_DATOS}{}", entrada.id),
+                bytes,
+                comprimido,
+            )
+            .map_err(|e| fallo(&e))?;
         }
         let mut manifiesto = self.manifiesto.clone();
-        let mut total: u64 = 0;
         for carpeta in &self.carpetas {
-            let bytes = addon_zip::empaquetar(&carpeta.origen).map_err(|e| {
-                ErrorNucleo::AddonNoEmpaquetado {
-                    addon: carpeta.carpeta.clone(),
-                    detalle: e.to_string(),
-                }
-            })?;
-            total += bytes.len() as u64;
-            if total > MAX_BYTES_ADDONS {
-                return Err(ErrorNucleo::PaqueteDemasiadoGrande {});
-            }
-            anadir(format!("{CARPETA_DATOS}{}", carpeta.id), &bytes, tal_cual)?;
+            // El ZIP del addon se escribe directamente en su pieza, sin pasar por memoria: tamaño y hash, al vuelo.
+            zip.start_file(format!("{CARPETA_DATOS}{}", carpeta.id), tal_cual)
+                .map_err(|e| fallo(&e))?;
+            let (_, bytes, hash) =
+                addon_zip::empaquetar(&carpeta.origen, EscrituraConHash::new(&mut zip))
+                    .map_err(|e| ErrorNucleo::AddonNoEmpaquetado {
+                        addon: carpeta.carpeta.clone(),
+                        detalle: e.to_string(),
+                    })?
+                    .terminar();
             manifiesto
                 .entradas
-                .push(entrada_de_carpeta(carpeta, &bytes));
+                .push(entrada_de_carpeta(carpeta, bytes, hash));
         }
         let json = serde_json::to_vec_pretty(&manifiesto).map_err(|e| fallo(&e))?;
-        anadir(MANIFIESTO.to_owned(), &json, comprimido)?;
+        anadir(&mut zip, MANIFIESTO.to_owned(), &json, comprimido).map_err(|e| fallo(&e))?;
         zip.finish().map_err(|e| fallo(&e))
     }
 }
 
-fn entrada_de_carpeta(carpeta: &CarpetaAddon, bytes: &[u8]) -> Entrada {
+/// Una entrada del ZIP con su contenido entero.
+fn anadir<W: Write + Seek>(
+    zip: &mut ZipWriter<W>,
+    nombre: String,
+    bytes: &[u8],
+    opciones: SimpleFileOptions,
+) -> zip::result::ZipResult<()> {
+    zip.start_file(nombre, opciones)?;
+    zip.write_all(bytes).map_err(Into::into)
+}
+
+fn entrada_de_carpeta(carpeta: &CarpetaAddon, bytes: u64, sha256: String) -> Entrada {
     Entrada {
         id: carpeta.id.clone(),
         categoria: Categoria::Addon,
@@ -399,8 +430,8 @@ fn entrada_de_carpeta(carpeta: &CarpetaAddon, bytes: &[u8]) -> Entrada {
         ambito: AmbitoEntrada::Instalacion,
         destino: format!("{PREFIJO_DESTINO_ADDONS}{}", carpeta.carpeta),
         addon: Some(carpeta.carpeta.clone()),
-        sha256: sha256(bytes),
-        bytes: bytes.len() as u64,
+        sha256,
+        bytes,
         marcadores: Vec::new(),
         claves_quitadas: None,
         variable: None,

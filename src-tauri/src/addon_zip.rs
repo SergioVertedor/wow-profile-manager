@@ -1,28 +1,25 @@
 //! La carpeta de un addon como pieza del paquete (#73): un ZIP con sus ficheros, con rutas relativas a la
-//! carpeta. Empaquetar no sigue enlaces; leer comprueba cada nombre y los límites antes de devolver nada, porque lo que
-//! sale de aquí se escribe en `Interface/AddOns` del que importa.
+//! carpeta. Empaquetar no sigue enlaces; recorrer comprueba cada nombre y que cada fichero no dé más de lo que declara,
+//! porque lo que sale de aquí se escribe en `Interface/AddOns` del que importa. El tamaño no decide nada (#126): todo
+//! va por partes, sin tener un addon entero en memoria.
 
 use crate::operaciones::segmento_literal;
 use serde::Serialize;
 use std::fmt;
-use std::io::{Cursor, Read, Write};
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-/// Un addon más grande no viaja como código: solo con su enlace. Medido: 61 de 63 carpetas reales caben.
-pub const MAX_BYTES_ADDON: u64 = 64 * 1024 * 1024;
-/// Medido: la carpeta real con más ficheros tiene 3.083.
-pub const MAX_FICHEROS_ADDON: usize = 4096;
-/// Profundidad de carpetas dentro del addon. Ninguno real se acerca; corta recorridos absurdos.
+/// Profundidad de carpetas dentro del addon. Ninguno real pasa de 5 (medido, 96 addons); corta recorridos absurdos.
 const MAX_PROFUNDIDAD: usize = 32;
 
 /// Por qué una carpeta no se empaqueta o un ZIP de addon no se acepta. Va a la interfaz como `{ codigo, detalle }`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "codigo", content = "detalle", rename_all = "camelCase")]
 pub enum ErrorAddon {
-    DemasiadoGrande,
-    DemasiadosFicheros,
+    /// Un fichero del ZIP descomprime más de lo que declara: el ZIP miente sobre su tamaño.
+    MasDeLoDeclarado(String),
     /// Un nombre que no se puede escribir de forma segura en Windows (o que sale de la carpeta).
     RutaNoValida(String),
     /// Un enlace o una unión: no se sigue al empaquetar ni se acepta al leer.
@@ -34,8 +31,7 @@ pub enum ErrorAddon {
 impl fmt::Display for ErrorAddon {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::DemasiadoGrande => write!(f, "pasa de {MAX_BYTES_ADDON} bytes"),
-            Self::DemasiadosFicheros => write!(f, "pasa de {MAX_FICHEROS_ADDON} ficheros"),
+            Self::MasDeLoDeclarado(ruta) => write!(f, "da más de lo que declara: {ruta}"),
             Self::RutaNoValida(ruta) => write!(f, "ruta no válida: {ruta}"),
             Self::Enlace(ruta) => write!(f, "enlace: {ruta}"),
             Self::NoSeLee(detalle) => write!(f, "no se lee: {detalle}"),
@@ -43,7 +39,9 @@ impl fmt::Display for ErrorAddon {
     }
 }
 
-/// Un fichero del addon: su ruta relativa (`/` como separador) y su contenido.
+/// Un fichero del addon: su ruta relativa (`/` como separador) y su contenido. Solo para los tests: la app nunca tiene
+/// un addon entero en memoria.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FicheroAddon {
     pub ruta: String,
@@ -74,39 +72,24 @@ pub fn medir(carpeta: &Path) -> Result<Medida, ErrorAddon> {
     })
 }
 
-/// Empaqueta `carpeta` en un ZIP. Los enlaces y uniones no se siguen: hacen fallar, porque podrían sacar ficheros de
-/// fuera del addon. El ZIP tampoco puede pasar de `MAX_BYTES_ADDON`: es lo que el formato admite por pieza.
-pub fn empaquetar(carpeta: &Path) -> Result<Vec<u8>, ErrorAddon> {
+/// Empaqueta `carpeta` en un ZIP que se escribe en `salida` según se comprime, sin tenerlo en memoria; devuelve
+/// `salida`. Los enlaces y uniones no se siguen: hacen fallar, porque podrían sacar ficheros de fuera del addon.
+pub fn empaquetar<W: Write>(carpeta: &Path, salida: W) -> Result<W, ErrorAddon> {
+    let no_se_lee = |e: &dyn fmt::Display| ErrorAddon::NoSeLee(e.to_string());
     let mut recorrido = Recorrido::default();
     recorrido.recorrer(carpeta, "", 0)?;
     let opciones = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-    let mut total: u64 = 0;
+    // Sin `Seek`: cada fichero lleva su tamaño detrás de los datos. ZIP64 solo si un fichero pasa de 4 GiB.
+    let mut zip = ZipWriter::new_stream(salida).set_auto_large_file();
     for fichero in &recorrido.ficheros {
-        // El fichero puede haber crecido desde que se midió: no se lee más de lo que cabe.
-        let mut contenido = Vec::new();
-        std::fs::File::open(&fichero.origen)
-            .and_then(|f| {
-                f.take(MAX_BYTES_ADDON - total + 1)
-                    .read_to_end(&mut contenido)
-            })
-            .map_err(|e| ErrorAddon::NoSeLee(e.to_string()))?;
-        total += contenido.len() as u64;
-        if total > MAX_BYTES_ADDON {
-            return Err(ErrorAddon::DemasiadoGrande);
-        }
+        let mut origen = std::fs::File::open(&fichero.origen).map_err(|e| no_se_lee(&e))?;
         zip.start_file(fichero.ruta.as_str(), opciones)
-            .and_then(|()| zip.write_all(&contenido).map_err(Into::into))
-            .map_err(|e| ErrorAddon::NoSeLee(e.to_string()))?;
+            .map_err(|e| no_se_lee(&e))?;
+        std::io::copy(&mut origen, &mut zip).map_err(|e| no_se_lee(&e))?;
     }
-    let bytes = zip
-        .finish()
-        .map(Cursor::into_inner)
-        .map_err(|e| ErrorAddon::NoSeLee(e.to_string()))?;
-    if bytes.len() as u64 > MAX_BYTES_ADDON {
-        return Err(ErrorAddon::DemasiadoGrande);
-    }
-    Ok(bytes)
+    zip.finish()
+        .map(zip::write::StreamWriter::into_inner)
+        .map_err(|e| no_se_lee(&e))
 }
 
 /// Lo encontrado al recorrer una carpeta, con los límites ya comprobados.
@@ -159,63 +142,82 @@ impl Recorrido {
     }
 
     fn anadir(&mut self, ruta: String, origen: PathBuf, bytes: u64) -> Result<(), ErrorAddon> {
-        if self.ficheros.len() >= MAX_FICHEROS_ADDON {
-            return Err(ErrorAddon::DemasiadosFicheros);
-        }
         self.bytes += bytes;
-        if self.bytes > MAX_BYTES_ADDON {
-            return Err(ErrorAddon::DemasiadoGrande);
-        }
         self.ficheros.push(Encontrado { ruta, origen });
         Ok(())
     }
 }
 
-/// Lee un ZIP de addon con todas las comprobaciones: cada nombre es una ruta relativa de segmentos válidos en Windows,
-/// sin enlaces, sin repetidos (sin distinguir mayúsculas) y sin pasar de los límites al descomprimir.
-pub fn leer(zip: &[u8]) -> Result<Vec<FicheroAddon>, ErrorAddon> {
-    let mut archivo =
-        ZipArchive::new(Cursor::new(zip)).map_err(|e| ErrorAddon::NoSeLee(e.to_string()))?;
-    if archivo.len() > MAX_FICHEROS_ADDON {
-        return Err(ErrorAddon::DemasiadosFicheros);
-    }
-    let mut ficheros: Vec<FicheroAddon> = Vec::new();
+/// Recorre un ZIP de addon con todas las comprobaciones y da a `visitar` cada fichero, en orden, con su ruta y un
+/// lector de su contenido: cada nombre es una ruta relativa de segmentos válidos en Windows, sin enlaces y sin
+/// repetidos (sin distinguir mayúsculas), y ningún fichero da más de lo que declara. Devuelve lo que ocupan los
+/// ficheros sin comprimir, tal como los declara el ZIP (y ya comprobado).
+///
+/// Lo que `visitar` no lea se lee igual, para comprobarlo. Si un fichero da de más, `visitar` ya pudo recibir sus
+/// primeros bytes (como mucho, lo declarado más uno): quien escribe borra lo escrito al recibir el error.
+pub fn recorrer<R, E>(
+    zip: R,
+    mut visitar: impl FnMut(&str, &mut dyn Read) -> Result<(), E>,
+) -> Result<u64, E>
+where
+    R: Read + Seek,
+    E: From<ErrorAddon>,
+{
+    let no_se_lee = |e: &dyn fmt::Display| E::from(ErrorAddon::NoSeLee(e.to_string()));
+    let mut archivo = ZipArchive::new(zip).map_err(|e| no_se_lee(&e))?;
     let mut vistas = std::collections::HashSet::new();
     let mut total: u64 = 0;
     for i in 0..archivo.len() {
-        let mut entrada = archivo
-            .by_index(i)
-            .map_err(|e| ErrorAddon::NoSeLee(e.to_string()))?;
-        let ruta = entrada
-            .name()
-            .map_err(|e| ErrorAddon::NoSeLee(e.to_string()))?
-            .into_owned();
+        let entrada = archivo.by_index(i).map_err(|e| no_se_lee(&e))?;
+        let ruta = entrada.name().map_err(|e| no_se_lee(&e))?.into_owned();
         if entrada.is_symlink() {
-            return Err(ErrorAddon::Enlace(ruta));
+            return Err(ErrorAddon::Enlace(ruta).into());
         }
         if entrada.is_dir() {
             // Una carpeta no se escribe (salen de las rutas de sus ficheros), pero su nombre tampoco puede salirse.
             let carpeta = ruta.strip_suffix('/').unwrap_or(&ruta);
             if !ruta_relativa_valida(carpeta) {
-                return Err(ErrorAddon::RutaNoValida(ruta));
+                return Err(ErrorAddon::RutaNoValida(ruta).into());
             }
             continue;
         }
         if !ruta_relativa_valida(&ruta) || !vistas.insert(ruta.to_lowercase()) {
-            return Err(ErrorAddon::RutaNoValida(ruta));
+            return Err(ErrorAddon::RutaNoValida(ruta).into());
         }
+        let declarado = entrada.size();
+        let mut contenido = entrada.take(declarado.saturating_add(1));
+        visitar(&ruta, &mut contenido)?;
+        std::io::copy(&mut contenido, &mut std::io::sink()).map_err(|e| no_se_lee(&e))?;
+        if contenido.limit() == 0 {
+            return Err(ErrorAddon::MasDeLoDeclarado(ruta).into());
+        }
+        total = total.saturating_add(declarado);
+    }
+    Ok(total)
+}
+
+/// Comprueba un ZIP de addon entero sin escribir nada. Devuelve lo que ocupa sin comprimir. Solo para los tests: la
+/// lectura del paquete lo hace con `recorrer` al comprobar cada pieza.
+#[cfg(test)]
+pub fn validar<R: Read + Seek>(zip: R) -> Result<u64, ErrorAddon> {
+    recorrer(zip, |_, _| Ok::<(), ErrorAddon>(()))
+}
+
+/// Lee un ZIP de addon entero en memoria. Solo para los tests.
+#[cfg(test)]
+pub fn leer(zip: &[u8]) -> Result<Vec<FicheroAddon>, ErrorAddon> {
+    let mut ficheros = Vec::new();
+    recorrer(std::io::Cursor::new(zip), |ruta, lector| {
         let mut contenido = Vec::new();
-        let queda = MAX_BYTES_ADDON - total;
-        (&mut entrada)
-            .take(queda + 1)
+        lector
             .read_to_end(&mut contenido)
             .map_err(|e| ErrorAddon::NoSeLee(e.to_string()))?;
-        total += contenido.len() as u64;
-        if total > MAX_BYTES_ADDON {
-            return Err(ErrorAddon::DemasiadoGrande);
-        }
-        ficheros.push(FicheroAddon { ruta, contenido });
-    }
+        ficheros.push(FicheroAddon {
+            ruta: ruta.to_owned(),
+            contenido,
+        });
+        Ok::<(), ErrorAddon>(())
+    })?;
     Ok(ficheros)
 }
 

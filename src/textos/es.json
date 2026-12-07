@@ -92,7 +92,7 @@
     "exportacionSinVersion": "No se sabe la versión del juego o su número de interfaz (.build.info o WTF/Config.wtf): entra una vez en el juego y vuelve a intentarlo.",
     "perfilNoValido": "El nombre es obligatorio y puede tener hasta 80 caracteres; la descripción, hasta 500.",
     "seleccionVacia": "Marca al menos una cosa que exportar.",
-    "paqueteDemasiadoGrande": "Es demasiado grande para un .wowprofile (como mucho 256 piezas, 32 MiB cada una y 128 MiB en total; 64 MiB por addon y 512 MiB de addons).",
+    "paqueteDemasiadoGrande": "Es demasiado grande para un .wowprofile: demasiadas piezas o demasiada configuración (las carpetas de addons no tienen límite).",
     "addonNoEmpaquetado": "La carpeta del addon {{addon}} no se pudo empaquetar: puede haber cambiado desde que se abrió el diálogo.",
     "paqueteInvalido": "El fichero no es un perfil válido: {{motivo}}",
     "versionPaquete": "Este perfil es de una versión más nueva del formato ({{version}}). Actualiza la app para importarlo.",
@@ -101,7 +101,8 @@
     "noRestaurable": "Esta operación no se restaura desde aquí: solo una que se cortó a mitad o que no se pudo deshacer del todo.",
     "operacionAMedias": "Hay una operación sin resolver (operación {{id}}): se cortó a mitad o no se pudo deshacer del todo. Restáurala desde el Historial o, si ya la devolviste a mano, bórrala allí. Hasta entonces no se hace ninguna otra.",
     "paqueteCambiado": "El fichero del perfil ya no está donde lo abriste o ha cambiado. Vuelve a abrirlo.",
-    "conflictosSinDecidir": "Falta decidir lo que afecta a toda la cuenta."
+    "conflictosSinDecidir": "Falta decidir lo que afecta a toda la cuenta.",
+    "sinEspacio": "No hay sitio en el disco: hacen falta {{necesario, number}} MiB y quedan {{libre, number}} MiB. No se ha escrito nada."
   },
   "versionApp": "Versión {{version}}",
   "instalaciones": {
@@ -327,8 +328,7 @@
       "noExportables_one": "{{count}} addon no se puede llevar: quien importe verá que le falta",
       "noExportables_other": "{{count}} addons no se pueden llevar: quien importe verá que le faltan",
       "motivo": {
-        "demasiadoGrande": "ocupa más de 64 MiB.",
-        "demasiadosFicheros": "tiene más de 4.096 ficheros.",
+        "masDeLoDeclarado": "un fichero dice ocupar menos de lo que ocupa ({{detalle}}).",
         "rutaNoValida": "tiene un nombre que Windows no admite o que no se puede llevar ({{detalle}}).",
         "enlace": "tiene un enlace o una unión de Windows ({{detalle}}).",
         "noSeLee": "no se puede leer."
@@ -346,7 +346,7 @@
     "piezaDemasiadoGrande": "uno de sus ficheros ocupa más de lo que dice.",
     "totalDemasiadoGrande": "sus ficheros ocupan demasiado en total.",
     "piezaDanada": "uno de sus ficheros está dañado o se ha modificado.",
-    "addonNoValido": "uno de sus addons trae ficheros que se saldrían de su carpeta, nombres que Windows no admite o demasiado contenido."
+    "addonNoValido": "uno de sus addons trae ficheros que se saldrían de su carpeta, nombres que Windows no admite o ficheros que ocupan más de lo que dicen."
   },
   "importar": {
     "titulo": "Importar",

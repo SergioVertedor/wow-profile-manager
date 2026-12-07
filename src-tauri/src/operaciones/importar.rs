@@ -5,7 +5,7 @@
 //! Aquí no se planifica nada: se escriben exactamente los bytes del plan, y solo si cada fichero sigue como estaba al
 //! planificar. Las carpetas de addons (#73) se instalan después de los ficheros (`carpetas.rs`).
 
-use super::carpetas::{self, Cargar, InstalarCarpeta};
+use super::carpetas::{self, InstalarCarpeta, Recorrer};
 use super::{
     Accion, Antes, Cambio, Despues, Diario, ESQUEMA, Estado, MAXIMO_CAMBIOS, Operaciones, Tipo,
     ahora_rfc3339, base_de, comprobar, comprobar_bases, contenido, copia_n, destino_de, ejecutar,
@@ -67,7 +67,7 @@ impl Operaciones {
         paquete: PaqueteImportado,
         escrituras: Vec<Escritura>,
         carpetas: Vec<InstalarCarpeta>,
-        cargar: &Cargar,
+        recorrer: &Recorrer,
         juego_en_marcha: impl Fn() -> bool,
     ) -> Result<String, ErrorNucleo> {
         let _turno = self.cerrojo.lock().unwrap_or_else(|e| e.into_inner());
@@ -78,7 +78,7 @@ impl Operaciones {
         self.recuperar_sin_cerrojo(&juego_en_marcha);
         self.sin_operacion_por_resolver()?;
         let (mut diario, contenidos) = preparar(personaje, paquete, escrituras)?;
-        diario.carpetas = carpetas::preparar(&personaje.raiz_version, carpetas, cargar)?;
+        diario.carpetas = carpetas::preparar(&personaje.raiz_version, carpetas, recorrer)?;
         if diario.cambios.is_empty() && diario.carpetas.is_empty() {
             return Err(ErrorNucleo::PlanCaducado {});
         }
@@ -95,7 +95,7 @@ impl Operaciones {
                 &diario.destino.raiz_version,
                 &diario.id,
                 &diario.carpetas,
-                cargar,
+                recorrer,
             )
         })
     }

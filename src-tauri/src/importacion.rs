@@ -10,12 +10,13 @@ mod fusion;
 mod plan_addons;
 
 use crate::deteccion::{self, PersonajeUbicado};
+use crate::disco;
 use crate::error::{ErrorNucleo, MotivoPaquete};
 use crate::modo_edicion;
-use crate::operaciones::{Operaciones, PaqueteImportado, sha256};
+use crate::operaciones::{Operaciones, PaqueteImportado, Visita, sha256};
 use crate::paquetes::{
-    AmbitoEntrada, Categoria, EntradaLeida, ManifiestoLeido, PaqueteLeido, Tipo, leer_carpeta,
-    leer_fichero,
+    AmbitoEntrada, Categoria, EntradaLeida, ManifiestoLeido, PaqueteLeido, Tipo, leer_fichero,
+    recorrer_carpeta,
 };
 use crate::piezas::{Filtro, Fuente, Quitadas, fuente_de_destino};
 pub use aplicar::ResultadoPersonaje;
@@ -166,6 +167,29 @@ pub struct AddonPlan {
     pub ya_instalado: bool,
     /// Lo que ocupa la pieza en el paquete.
     pub bytes: u64,
+}
+
+/// Antes de escribir nada: que en el disco de cada destino quepan los addons que se le van a instalar, sin comprimir
+/// (#126).
+fn exigir_espacio_para_addons(
+    plan: &Plan,
+    paquete: &PaqueteLeido,
+    destinos: &[Destino],
+) -> Result<(), ErrorNucleo> {
+    // Por instalación: dos personajes de la misma versión comparten disco.
+    let mut por_instalacion: HashMap<&Path, u64> = HashMap::new();
+    for (personaje, destino) in plan.personajes.iter().zip(destinos) {
+        let necesario = por_instalacion
+            .entry(destino.personaje.raiz_version.as_path())
+            .or_default();
+        for addon in personaje.addons.iter().filter(|a| !a.ya_instalado) {
+            *necesario = necesario.saturating_add(paquete.descomprimido(&addon.entrada));
+        }
+    }
+    por_instalacion
+        .into_iter()
+        .filter(|(_, necesario)| *necesario > 0)
+        .try_for_each(|(raiz, necesario)| disco::exigir_espacio(raiz, necesario))
 }
 
 /// Algo que avisar de un fichero de la configuración de addons.
@@ -941,26 +965,27 @@ impl PaquetesAbiertos {
         if aplicar::huella(&plan) != huella_vista {
             return Err(ErrorNucleo::PlanCaducado {});
         }
+        exigir_espacio_para_addons(&plan, &paquete, &destinos)?;
         let importado = PaqueteImportado {
             nombre: paquete.manifiesto.perfil.nombre.clone(),
             sha256: paquete.sha256.clone(),
         };
         // Cada carpeta se vuelve a leer del fichero al instalarla, de una en una.
-        let cargar = |id: &str| {
+        let recorrer = |id: &str, visitar: &mut Visita| {
             let entrada = paquete
                 .manifiesto
                 .entradas
                 .iter()
                 .find(|e| e.id == id)
                 .ok_or(ErrorNucleo::PaqueteCambiado {})?;
-            leer_carpeta(&ruta, entrada)
+            recorrer_carpeta(&ruta, entrada, visitar).map(|_| ())
         };
         aplicar::aplicar(
             &plan,
             &destinos,
             &importado,
             operaciones,
-            &cargar,
+            &recorrer,
             juego_en_marcha,
         )
     }

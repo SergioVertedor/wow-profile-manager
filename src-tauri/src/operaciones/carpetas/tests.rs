@@ -1,6 +1,8 @@
 use super::super::tests::{Escenario, diario_de, escenario};
 use super::super::{Estado, PaqueteImportado};
 use super::*;
+use crate::addon_zip::FicheroAddon;
+use crate::operaciones::sha256;
 use std::cell::Cell;
 use std::fs::{create_dir_all, read_to_string, write};
 
@@ -31,8 +33,16 @@ fn dominos() -> Vec<InstalarCarpeta> {
     }]
 }
 
-fn cargar(_: &str) -> Result<Vec<FicheroAddon>, ErrorNucleo> {
-    Ok(ficheros())
+/// Da los ficheros de `ficheros()` como los daría el paquete, de uno en uno.
+fn dar(lista: Vec<FicheroAddon>, visitar: &mut Visita) -> Result<(), ErrorNucleo> {
+    for fichero in lista {
+        visitar(&fichero.ruta, &mut fichero.contenido.as_slice())?;
+    }
+    Ok(())
+}
+
+fn cargar(_: &str, visitar: &mut Visita) -> Result<(), ErrorNucleo> {
+    dar(ficheros(), visitar)
 }
 
 fn addons(e: &Escenario) -> PathBuf {
@@ -120,13 +130,13 @@ fn una_carpeta_que_ya_existe_aunque_sea_con_otras_mayusculas_no_se_pisa() {
 fn si_la_pieza_cambia_entre_preparar_e_instalar_no_queda_nada_a_medias() {
     let e = escenario();
     let veces = Cell::new(0);
-    let cambia = |_: &str| {
+    let cambia = |_: &str, visitar: &mut Visita| {
         veces.set(veces.get() + 1);
         let mut ficheros = ficheros();
         if veces.get() > 1 {
             ficheros[1].contenido = vec![0; 10];
         }
-        Ok(ficheros)
+        dar(ficheros, visitar)
     };
 
     let resultado = e.operaciones.importar(
@@ -232,12 +242,12 @@ fn una_carpeta_vacia_que_aparece_antes_de_renombrar_no_se_sustituye() {
     let e = escenario();
     let vacia = addons(&e).join("dominos");
     let veces = Cell::new(0);
-    let aparece = |_: &str| {
+    let aparece = |_: &str, visitar: &mut Visita| {
         veces.set(veces.get() + 1);
         if veces.get() == 2 {
             create_dir_all(&vacia).unwrap();
         }
-        Ok(ficheros())
+        dar(ficheros(), visitar)
     };
 
     let resultado = e.operaciones.importar(
@@ -295,4 +305,53 @@ fn una_importacion_posterior_del_mismo_addon_impide_deshacer_la_primera() {
         e.operaciones.plan_deshacer(&primera),
         Err(ErrorNucleo::OperacionPosterior { id: segunda })
     );
+}
+
+/// Un lector que da unos bytes y después falla, como un paquete que deja de poderse leer a mitad de un fichero.
+struct FallaAMitad(usize);
+
+impl Read for FallaAMitad {
+    fn read(&mut self, destino: &mut [u8]) -> std::io::Result<usize> {
+        if self.0 == 0 {
+            return Err(std::io::Error::other("se cortó"));
+        }
+        let n = self.0.min(destino.len());
+        destino[..n].fill(1);
+        self.0 -= n;
+        Ok(n)
+    }
+}
+
+#[test]
+fn un_fichero_que_no_se_puede_leer_entero_no_deja_nada_a_medias() {
+    let e = escenario();
+    let veces = Cell::new(0);
+    let se_corta = |_: &str, visitar: &mut Visita| {
+        veces.set(veces.get() + 1);
+        if veces.get() == 1 {
+            return dar(ficheros(), visitar);
+        }
+        visitar("Dominos.toc", &mut FallaAMitad(5))
+    };
+
+    let resultado = e.operaciones.importar(
+        &e.personaje,
+        paquete(),
+        Vec::new(),
+        dominos(),
+        &se_corta,
+        || false,
+    );
+
+    assert!(
+        matches!(
+            resultado,
+            Err(ErrorNucleo::OperacionFallida {
+                restaurada: true,
+                ..
+            })
+        ),
+        "{resultado:?}"
+    );
+    assert!(en_addons(&e).is_empty(), "{:?}", en_addons(&e));
 }

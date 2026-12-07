@@ -1,8 +1,9 @@
-# The `.wowprofile` format 1.1
+# The `.wowprofile` format 1.2
 
 A `.wowprofile` carries the configuration of one WoW character to another, usually another player's on another
 computer, and optionally the addons it uses. This document is the contract between export and import. Version
-`1.1` adds [addon pieces](#addon-pieces-11) to `1.0`; a package without addons is still written as `1.0`. The manifest
+`1.1` adds [addon pieces](#addon-pieces-11) to `1.0`, and `1.2` removes their size limits; a package without addons is
+still written as `1.0`. The manifest
 is validated with [`wowprofile.schema.json`](wowprofile.schema.json) (JSON Schema 2020-12). The measurements behind it
 are in [`wow-forever-compatibility.md`](wow-forever-compatibility.md).
 
@@ -40,7 +41,7 @@ datos/<id>           ← one piece per manifest entry, bytes as is
 | field | required | what it is |
 |---|---|---|
 | `formato.nombre` | yes | always `"wowprofile"` |
-| `formato.version` | yes | `"MAYOR.MENOR"` (major.minor); this document is `1.1` (`1.0` if there are no addon pieces) |
+| `formato.version` | yes | `"MAYOR.MENOR"` (major.minor); this document is `1.2` (`1.0` if there are no addon pieces) |
 | `perfil.nombre` | yes | descriptive name set by the user (1–80 characters) |
 | `perfil.descripcion` | no | free text (up to 500) |
 | `perfil.creado` | yes | export date, RFC 3339 in UTC (`…Z`) |
@@ -210,9 +211,10 @@ export and on import.
 - **Each path** is relative, without `.` or `..`, without a root or drive, without `\`, with segments Windows writes
   as is (no `CON`, `AUX`…, `:`, nor ending in a dot or space), at most 32 nested folders. Two paths that only
   differ in case are the same for Windows: the ZIP is rejected.
-- **Limits.** 64 MiB per addon, uncompressed and also as a ZIP; 4,096 files per addon; 512 MiB of addon pieces per
-  package, on top of the 128 MiB for the rest. An addon that does not fit does not travel: it stays in `addons[]`, with
-  its link if it has one.
+- **Limits.** None on size or number of files (1.2): whoever exports decides what travels, with the size in sight,
+  and whoever imports sees it before applying. The protection is elsewhere: no file in the ZIP may give more bytes than
+  it declares, paths follow the rules above, and the importer checks that the disk has room before writing. Measured:
+  a 190 MiB addon (132 files) packs into 82 MiB in 7 s and is read in under 1 s, using about 9 MiB of memory.
 - **On import**, the addon is installed in `Interface/AddOns/<addon>` **only if that folder does not exist**
   (case-insensitive). One already installed is not touched, even if it is another version: the app warns. Undoing the
   import deletes the folders it created.
@@ -232,17 +234,17 @@ in Forever). For addons that store the realm, `@@WOWPROFILE:REINO@@` is used.
 
 Implementation requirements, in this order, **before** writing anything:
 
-1. Reject the file if it exceeds 644 MiB (128 for pieces, 512 for addons, plus margin) and the ZIP if it has more than
-   257 entries (`manifest.json` + 256 pieces).
+1. Reject the ZIP if it has more than 4,097 entries (`manifest.json` + 4,096 pieces). The file has no size limit:
+   addon pieces are read in parts.
 2. Read `manifest.json` (at most 1 MiB) and validate it against the schema for its major version.
    - Unknown major version: reject and ask the user to update the app.
    - Same major and newer minor: ignore unknown fields and values; entries with an unknown category or type are offered
      unchecked.
 3. Entry `id`s are unique. The set of ZIP entries must be exactly `manifest.json` plus `datos/<id>` for each entry. A
    ZIP entry name is never used as a path.
-4. Decompress each piece to memory, stopping at `bytes` + 1. If it exceeds `bytes`, or the total exceeds 128 MiB (512 MiB
-   for addon pieces), reject (ZIP bomb). Addon pieces are checked one at a time and are not kept in memory:
-   they are read again from the file when installing them.
+4. Decompress each non-addon piece to memory, stopping at `bytes` + 1. If it exceeds `bytes`, or their total exceeds
+   128 MiB, reject (ZIP bomb). Addon pieces (`stored`) are hashed and checked in parts, in place, and are not kept in
+   memory: they are read again from the file when installing them.
 5. Check `bytes` and `sha256` of each piece. If any fails, the whole package is rejected.
 6. Map each `destino` to a real path **inside** the folder of the chosen character or account, and check that the
    resulting path is still inside that folder.
@@ -251,7 +253,8 @@ Implementation requirements, in this order, **before** writing anything:
      even if it matches the schema pattern: a package cannot send a file to a place its category does not account for.
    - The real path comes from that table, not from the `destino` text.
 
-7. Each addon piece must be a ZIP that meets [its rules](#addon-pieces-11) when decompressed, stopping at its limits.
+7. Each addon piece must be a ZIP that meets [its rules](#addon-pieces-11) when decompressed: each file stops at its
+   declared size plus one byte, and giving more is a rejection.
    If one does not, the whole package is rejected: someone has crafted it to write outside its place.
 8. Each `config-addon` piece must be **data only**: `Nombre = <valor>` statements (or a bare table in `perfil-acedb`)
    with tables, strings, numbers, `true`, `false` and `nil`. A function call, a variable, a function or an operator
@@ -265,12 +268,16 @@ comes from treating everything as data, from logical paths, from the preview and
 
 ## Versions
 
-- `MAYOR.MENOR` (major.minor). This document defines `1.1`; `1.0` is the same without addon pieces.
+- `MAYOR.MENOR` (major.minor). This document defines `1.2`; `1.1` is the same with size limits on addon pieces (64 MiB
+  and 4,096 files each, 512 MiB in all, 256 entries), and `1.0` is the same without addon pieces.
 - **Minor**: adding categories, types or optional fields. An app that reads `1.0` can open a `1.3`.
 - **Major**: changing the meaning of a field, removing a required one or changing the container.
-- The limits (256 entries, 32 MiB per piece, 128 MiB in total) may be raised in a minor version.
+- The remaining limits (4,096 entries; 32 MiB per configuration piece and 128 MiB of configuration in total, which is
+  held in memory) may be raised in a minor version.
 - An app that only reads `1.0` does not open a `1.1` with addons: their `destino` and size do not fit it. None has been
   published: `1.1` arrives before the app's first release.
+- An app that reads `1.1` opens a `1.2` while it stays within the `1.1` limits; one with an addon piece over 64 MiB or
+  more than 256 entries is rejected as not matching the format, and the user has to update the app.
 
 ## Example
 

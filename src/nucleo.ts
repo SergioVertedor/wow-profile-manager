@@ -44,6 +44,7 @@ export type ErrorNucleo =
   | { codigo: "perfilNoValido"; datos: Record<string, never> }
   | { codigo: "seleccionVacia"; datos: Record<string, never> }
   | { codigo: "paqueteDemasiadoGrande"; datos: Record<string, never> }
+  | { codigo: "sinEspacio"; datos: { necesario: number; libre: number } }
   | { codigo: "addonNoEmpaquetado"; datos: { addon: string; detalle: string } }
   | { codigo: "paqueteInvalido"; datos: { motivo: MotivoPaquete; detalle: string } }
   | { codigo: "versionPaquete"; datos: { version: string } }
@@ -216,9 +217,10 @@ export type TipoPieza = "fichero" | "fichero-filtrado" | "perfil-acedb" | "adapt
 export type AmbitoEntrada = "personaje" | "cuenta" | "instalacion";
 
 /** Por qué la carpeta de un addon no se puede llevar (`ErrorAddon` en `src-tauri/src/addon_zip.rs`). */
-export type MotivoCarpeta =
-  | { codigo: "demasiadoGrande" | "demasiadosFicheros"; detalle?: undefined }
-  | { codigo: "rutaNoValida" | "enlace" | "noSeLee"; detalle: string };
+export type MotivoCarpeta = {
+  codigo: "masDeLoDeclarado" | "rutaNoValida" | "enlace" | "noSeLee";
+  detalle: string;
+};
 
 export interface CarpetaNoExportable {
   addon: string;

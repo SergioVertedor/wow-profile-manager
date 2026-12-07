@@ -58,6 +58,8 @@ fn mundo() -> Mundo {
         id: format!("carpeta-{}", addon.to_lowercase()),
         carpeta: addon.into(),
         origen: origen.join(addon),
+        bytes: 0,
+        ficheros: 0,
     };
     Paquete::nuevo(perfil(), origen_paquete(), Vec::new(), vec![macros])
         .unwrap()

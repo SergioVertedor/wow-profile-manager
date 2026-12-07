@@ -12,8 +12,8 @@ use crate::error::ErrorNucleo;
 use crate::modo_edicion;
 use crate::operaciones::{ahora_rfc3339, segmento_literal};
 use crate::paquetes::{
-    AddonPaquete, Ambito, AmbitoEntrada, CarpetaAddon, Categoria, DeAddon, MARCADOR,
-    MAX_BYTES_ADDONS, Origen, Paquete, Perfil, Pieza, RefAdaptador, Tipo, id_de_addon_valido,
+    AddonPaquete, Ambito, AmbitoEntrada, CarpetaAddon, Categoria, DeAddon, MARCADOR, Origen,
+    Paquete, Perfil, Pieza, RefAdaptador, Tipo, id_de_addon_valido,
 };
 use crate::piezas::{
     ACTIVADO, DESACTIVADO, FUENTES, Filtro, Fuente, Quitadas, filtrar_addons, filtrar_opciones,
@@ -153,16 +153,14 @@ fn elegir_carpetas(
             }),
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let total: u64 = elegidas.iter().map(|(_, m)| m.bytes).sum();
-    if total > MAX_BYTES_ADDONS {
-        return Err(ErrorNucleo::PaqueteDemasiadoGrande {});
-    }
     Ok(elegidas
         .into_iter()
-        .map(|(c, _)| CarpetaAddon {
+        .map(|(c, m)| CarpetaAddon {
             id: c.id.clone(),
             carpeta: c.carpeta.clone(),
             origen: c.origen.clone(),
+            bytes: m.bytes,
+            ficheros: m.ficheros,
         })
         .collect())
 }
@@ -1051,7 +1049,7 @@ mod tests {
     }
 
     #[test]
-    fn solo_con_una_carpeta_el_paquete_es_1_1_y_describe_el_addon() {
+    fn solo_con_una_carpeta_el_paquete_es_1_2_y_describe_el_addon() {
         let tmp = tempfile::tempdir().unwrap();
         let pj = personaje(tmp.path());
         con_version(tmp.path(), &pj);
@@ -1067,7 +1065,7 @@ mod tests {
         paquete(&pj, &pedido).unwrap().guardar(&ruta).unwrap();
 
         let leido = crate::paquetes::leer_fichero(&ruta).unwrap();
-        assert_eq!(leido.manifiesto.formato.version, "1.1");
+        assert_eq!(leido.manifiesto.formato.version, "1.2");
         let ids: Vec<_> = leido
             .manifiesto
             .entradas
@@ -1085,13 +1083,14 @@ mod tests {
     }
 
     #[test]
-    fn las_carpetas_juntas_no_pasan_del_limite_de_addons() {
+    fn el_tamano_no_limita_las_carpetas_y_una_rota_no_se_elige() {
+        // Sin topes de tamaño (#126): tres carpetas de 4 GiB se eligen igual.
         let grande = |n: usize| CarpetaDisponible {
             id: format!("carpeta-{n}"),
             carpeta: format!("A{n}"),
             origen: PathBuf::from("no-se-lee"),
             medida: Ok(Medida {
-                bytes: MAX_BYTES_ADDONS / 2,
+                bytes: 4 * 1024 * 1024 * 1024,
                 ficheros: 1,
             }),
             marcada: true,
@@ -1099,17 +1098,13 @@ mod tests {
         let carpetas = [grande(1), grande(2), grande(3)];
         let pedir = |ids: &[&str]| ids.iter().map(|i| (*i).to_owned()).collect::<Vec<_>>();
         assert_eq!(
-            elegir_carpetas(&carpetas, &pedir(&["carpeta-1", "carpeta-2"]))
+            elegir_carpetas(&carpetas, &pedir(&["carpeta-1", "carpeta-2", "carpeta-3"]))
                 .unwrap()
                 .len(),
-            2
-        );
-        assert_eq!(
-            elegir_carpetas(&carpetas, &pedir(&["carpeta-1", "carpeta-2", "carpeta-3"])),
-            Err(ErrorNucleo::PaqueteDemasiadoGrande {})
+            3
         );
         let rota = CarpetaDisponible {
-            medida: Err(ErrorAddon::DemasiadoGrande),
+            medida: Err(ErrorAddon::NoSeLee("x".into())),
             ..grande(4)
         };
         assert!(matches!(
