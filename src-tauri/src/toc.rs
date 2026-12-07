@@ -15,6 +15,9 @@ pub struct Toc {
     pub enlace: Option<String>,
     /// `## Dependencies` y `## RequiredDeps`, sin repetir. `## OptionalDeps` no es un requisito.
     pub dependencias: Vec<String>,
+    /// `## OptionalDeps`. Puede nombrar dependencias de hecho (Questie no arranca sin QuestieDB, que declara aquí
+    /// [V: `Modules/VersionCheckDB.lua` de Questie 12.18.0, #124]) y también librerías que el addon ya trae dentro.
+    pub dependencias_opcionales: Vec<String>,
     /// `## SavedVariables`: variables de la cuenta.
     pub sv_cuenta: Vec<String>,
     /// `## SavedVariablesPerCharacter`: variables de cada personaje.
@@ -48,6 +51,7 @@ pub fn leer(texto: &str) -> Toc {
         version: texto_de("version"),
         enlace: texto_de("x-website"),
         dependencias,
+        dependencias_opcionales: lista_de("optionaldeps"),
         sv_cuenta: lista_de("savedvariables"),
         sv_personaje: lista_de("savedvariablespercharacter"),
     }
@@ -132,6 +136,7 @@ mod tests {
                 version: Some("v7.7.1".into()),
                 enlace: Some("https://github.com/x/y".into()),
                 dependencias: vec![],
+                dependencias_opcionales: vec![],
                 sv_cuenta: vec!["APRSettings".into(), "APRData".into()],
                 sv_personaje: vec!["APRNavigationCharacterSettings".into()],
             }
@@ -167,6 +172,7 @@ mod tests {
             "## Dependencies: Details, Masque\n## RequiredDeps: Masque, BlizzMove\n## OptionalDeps: Ace3\n",
         );
         assert_eq!(toc.dependencias, ["Details", "Masque", "BlizzMove"]);
+        assert_eq!(toc.dependencias_opcionales, ["Ace3"]);
     }
 
     #[test]

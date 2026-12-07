@@ -282,6 +282,24 @@ describe("ExportarPersonaje", () => {
     expect(llamadas[llamadas.length - 1].argumentos).toMatchObject({ seleccion: ["macros"] });
   });
 
+  it("las carpetas no marcadas por defecto se ofrecen desmarcadas y el total sigue a lo marcado", async () => {
+    const carpeta = (addon: string, marcada: boolean) =>
+      pieza({ id: `carpeta-${addon.toLowerCase()}`, categoria: "addon", tipo: "carpeta", ambito: "instalacion", addon, marcada });
+    pintar({
+      propuesta_exportacion: () => ({ ...PROPUESTA, piezas: [carpeta("Questie", true), carpeta("OpenMap", false)] }),
+    });
+    const dialogo = await abrirEnAvanzado();
+
+    const addons = within(dialogo).getByRole("region", { name: "Addons" });
+    const openMap = within(addons).getByRole("checkbox", { name: /OpenMap/ });
+    expect((openMap as HTMLInputElement).checked).toBe(false);
+    expect(within(addons).getByText(/^Marcado: 1 addon,/)).toBeTruthy();
+
+    fireEvent.click(openMap);
+
+    expect(within(addons).getByText(/^Marcados: 2 addons,/)).toBeTruthy();
+  });
+
   it("dice qué no se puede exportar de cada addon y por qué", async () => {
     pintar({ propuesta_exportacion: () => CON_ADDONS });
     const dialogo = await abrirEnAvanzado();

@@ -252,7 +252,7 @@ function Formulario({
             carpetasAddons: (
               <p className={estiloDialogo.aviso}>
                 <TriangleAlert aria-hidden size={16} strokeWidth={1.75} />
-                {t("exportar.carpetas.aviso")}
+                {t("exportar.carpetas.aviso")} {t("exportar.carpetas.porDefectoSimple")}
               </p>
             ),
           }}

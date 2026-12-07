@@ -199,8 +199,11 @@ An `addon` piece holds an addon's folder, with its code. **It is code the game r
 sharer, and many addons do not allow redistribution (that is the sharer's responsibility). The app warns about it on
 export and on import.
 
-- **What travels.** On export, the app offers the folders of the installed addons the character uses: those its
-  `AddOns.txt` enables and those with configuration in the package. They start checked, with the warning.
+- **What travels.** On export, the app offers the folders of every installed addon that can be packed, with the
+  warning. The ones the
+  character uses start checked (those its `AddOns.txt` enables and those with configuration in the package), and so do
+  their installed dependencies, required or optional, also the indirect ones, except those the character's
+  `AddOns.txt` disables. The rest start unchecked.
 - **The piece.** A ZIP (`deflate`) with the folder's files and paths relative to it, separated by `/`. It goes inside
   the `.wowprofile` without recompressing (`stored`). No empty folders or links: when packing, a link or a Windows
   junction keeps that folder from travelling.

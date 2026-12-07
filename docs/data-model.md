@@ -197,7 +197,8 @@ A folder in `Interface/AddOns/` with its `.toc`.
   Windows file names are case-insensitive [V], so the spelling of the suffix does not matter. Folders without a loadable
   `.toc` are counted, not listed.
 - From the `.toc` the app reads: `Title` (without `|c…|r` color codes), `Version`, `X-Website` as the link, `Dependencies`
-  and `RequiredDeps` as dependencies (`OptionalDeps` is not one), `SavedVariables` and `SavedVariablesPerCharacter`.
+  and `RequiredDeps` as dependencies, `OptionalDeps` apart as optional dependencies (some addons do not start without one
+  of them: Questie 12.18.0 stops at startup without QuestieDB, which it lists there [V]), `SavedVariables` and `SavedVariablesPerCharacter`.
   Keys are case-insensitive; BOM and CRLF do not matter [V: 226 `.toc` files measured].
 - The `.toc` is a hint: what counts is which files are on disk [V].
 - A `SavedVariables` is AceDB if its table has `profileKeys` and `profiles` [I]. This is decided from the data, not
