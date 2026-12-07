@@ -97,6 +97,10 @@ trailing separator and `/` vs `\`), and the first source wins:
 3. **Manual**: the user picks a folder. It is always available, even if the other sources find
    nothing. It is remembered across launches; if it stops existing, it is listed as "Not found" until removed.
 
+A root from any source that exists but cannot be read (permissions, a file locked by another program) does not stop the
+detection of the others: it is listed as "Cannot be read" with the file and the system message. A manual one can be
+removed.
+
 Manual folders and custom names live in `preferencias.json`, in the app data folder and
 **never inside an installation**. The key of an installation is its normalized root (lowercase, no
 trailing separator); the key of an account, root + version folder + account folder. Removing a manual folder

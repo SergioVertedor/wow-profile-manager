@@ -30,6 +30,7 @@ const DETECCION: Deteccion = {
     { raiz: "D:/B", fuente: "manual", nombre: null, versiones: [version("_forever_", "wowf", false)] },
   ],
   noEncontradas: [],
+  ilegibles: [],
   preferencias: null,
 };
 

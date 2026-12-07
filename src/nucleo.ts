@@ -76,6 +76,8 @@ export interface Deteccion {
   instalaciones: Instalacion[];
   /** Carpetas añadidas a mano que ya no son una instalación: se enseñan hasta que el usuario las quita. */
   noEncontradas: CarpetaPerdida[];
+  /** Carpetas que existen pero no se pueden leer (permisos, un fichero bloqueado), con el motivo (#120). */
+  ilegibles: CarpetaIlegible[];
   /** Por qué no se pudieron leer las preferencias; `null` si se leyeron. Se detecta igual, sin ellas. */
   preferencias: ErrorNucleo | null;
 }
@@ -91,6 +93,13 @@ export interface Instalacion {
 export interface CarpetaPerdida {
   raiz: string;
   nombre: string | null;
+}
+
+export interface CarpetaIlegible {
+  raiz: string;
+  fuente: Instalacion["fuente"];
+  nombre: string | null;
+  error: ErrorNucleo;
 }
 
 export interface VersionJuego {

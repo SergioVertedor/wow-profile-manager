@@ -15,6 +15,8 @@
     "titulo": "Characters",
     "buscando": "Looking for WoW installations…",
     "ninguna": "No WoW installation found on this computer.",
+    "ilegibles_one": "One WoW installation could not be read. See why in Installations.",
+    "ilegibles_other": "{{count}} WoW installations could not be read. See why in Installations.",
     "versiones": "Game version",
     "build": "Build",
     "addons": "Addons",
@@ -114,7 +116,8 @@
       "battlenet": "Battle.net agent"
     },
     "sinVersiones": "no game versions",
-    "noEncontrada": "Not found: the folder is gone, cannot be read or is missing its .build.info file.",
+    "noEncontrada": "Not found: the folder is gone or is missing its .build.info file.",
+    "ilegible": "Cannot be read: {{motivo}}. Check the folder permissions or close the program that has the file open.",
     "quitar": "Remove",
     "quitarEtiqueta": "Remove {{nombre}} from the list",
     "ninguna": "No installations yet. Add your WoW folder by hand.",

@@ -87,7 +87,7 @@ const RETAIL: VersionJuego = {
   addons: { addons: [], ignoradas: 0 },
 };
 
-const SIN_NADA: Deteccion = { instalaciones: [], noEncontradas: [], preferencias: null };
+const SIN_NADA: Deteccion = { instalaciones: [], noEncontradas: [], ilegibles: [], preferencias: null };
 
 function instalacion(...versiones: VersionJuego[]): Deteccion {
   return {
@@ -374,6 +374,25 @@ describe("Personajes", () => {
     fireEvent.click(within(vista).getByRole("button", { name: "Volver" }));
     expect(within(ficha()).getByRole("heading", { name: "Goldberg Sp" })).toBeDefined();
     expect(document.activeElement).toBe(within(ficha()).getByRole("button", { name: "Exportar" }));
+  });
+
+  it("si alguna instalación no se pudo leer, avisa y no dice que no hay ninguna", async () => {
+    pintar("es", () => ({
+      ...SIN_NADA,
+      ilegibles: [
+        {
+          raiz: "C:\\WoW",
+          fuente: "registro",
+          nombre: null,
+          error: { codigo: "lecturaFallida", datos: { ruta: "C:\\WoW\\.build.info", detalle: "Acceso denegado" } },
+        },
+      ],
+    }));
+
+    expect(
+      await screen.findByText("No se pudo leer una instalación de WoW. Mira el motivo en Instalaciones."),
+    ).toBeDefined();
+    expect(screen.queryByText(/No se ha encontrado ninguna instalación/)).toBeNull();
   });
 
   it("si no hay ninguna instalación, lo dice", async () => {
