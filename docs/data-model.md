@@ -187,9 +187,15 @@ A folder in `Interface/AddOns/` with its `.toc`.
 | `svCuenta`, `svPersonaje` | `## SavedVariables` and `## SavedVariablesPerCharacter` from the `.toc` |
 
 - The game only loads a `.toc` named after its folder: a folder `X-bak` with `X.toc` is not loaded [V].
-  The game-flavor one is looked up first and then the general one: Forever `<carpeta>_Camelot.toc` [V] (some addons
-  ship only that one) and Retail `<carpeta>_Mainline.toc` [I]; otherwise, `<carpeta>.toc`. Folders without a
-  loadable `.toc` are counted, not listed.
+  The game-flavor ones are looked up first, in order, and then the general one, `<carpeta>.toc`:
+  - Forever: `-Camelot`, `_Camelot`, `-Forever`, `_Forever` [V: measured in the game's addon list with test folders
+    shipping several of them]. Some addons ship only one of these (`EllesmereUIForeverEssentials_Camelot.toc`,
+    `QuestieDB_Forever.toc`, `QuestieTrace-Forever.toc`), and Questie's general `.toc` only shows an "unsupported
+    client" notice.
+  - Retail: `_Mainline` [I].
+
+  Windows file names are case-insensitive [V], so the spelling of the suffix does not matter. Folders without a loadable
+  `.toc` are counted, not listed.
 - From the `.toc` the app reads: `Title` (without `|c…|r` color codes), `Version`, `X-Website` as the link, `Dependencies`
   and `RequiredDeps` as dependencies (`OptionalDeps` is not one), `SavedVariables` and `SavedVariablesPerCharacter`.
   Keys are case-insensitive; BOM and CRLF do not matter [V: 226 `.toc` files measured].
