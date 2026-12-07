@@ -36,6 +36,14 @@ function instalacion(raiz: string, nombre: string | null = null): Instalacion {
 const DETECCION: Deteccion = {
   instalaciones: [instalacion("C:\\A", "Casa"), instalacion("C:\\B")],
   noEncontradas: [{ raiz: "E:\\Perdida", nombre: null }],
+  ilegibles: [
+    {
+      raiz: "E:\\Bloqueada",
+      fuente: "registro",
+      nombre: null,
+      error: { codigo: "lecturaFallida", datos: { ruta: "E:\\Bloqueada\\.build.info", detalle: "Acceso denegado" } },
+    },
+  ],
   preferencias: null,
 };
 
@@ -45,22 +53,25 @@ describe("nombres", () => {
     expect(normalizarNombre("   ")).toBeNull();
   });
 
-  it("numera por el puesto en la lista: encontradas y luego no encontradas", () => {
+  it("numera por el puesto en la lista: encontradas, ilegibles y luego no encontradas", () => {
     expect(numeroDeInstalacion(DETECCION, "C:\\A")).toBe(1);
     expect(numeroDeInstalacion(DETECCION, "C:\\B")).toBe(2);
-    expect(numeroDeInstalacion(DETECCION, "E:\\Perdida")).toBe(3);
+    expect(numeroDeInstalacion(DETECCION, "E:\\Bloqueada")).toBe(3);
+    expect(numeroDeInstalacion(DETECCION, "E:\\Perdida")).toBe(4);
   });
 
   it("el nombre propio gana; sin él, «Instalación N»", () => {
     expect(etiquetaDeInstalacion(t, DETECCION, DETECCION.instalaciones[0])).toBe("Casa");
     expect(etiquetaDeInstalacion(t, DETECCION, DETECCION.instalaciones[1])).toBe("Instalación 2");
-    expect(etiquetaDeInstalacion(t, DETECCION, DETECCION.noEncontradas[0])).toBe("Instalación 3");
+    expect(etiquetaDeInstalacion(t, DETECCION, DETECCION.ilegibles[0])).toBe("Instalación 3");
+    expect(etiquetaDeInstalacion(t, DETECCION, DETECCION.noEncontradas[0])).toBe("Instalación 4");
   });
 
   it("renombra una instalación, encontrada o no, sin tocar las demás", () => {
     const despues = conNombreDeInstalacion(conNombreDeInstalacion(DETECCION, "C:\\B", "Portátil"), "E:\\Perdida", "Vieja");
     expect(despues.instalaciones.map((i) => i.nombre)).toEqual(["Casa", "Portátil"]);
     expect(despues.noEncontradas[0].nombre).toBe("Vieja");
+    expect(conNombreDeInstalacion(DETECCION, "E:\\Bloqueada", "Bloq").ilegibles[0].nombre).toBe("Bloq");
     expect(conNombreDeInstalacion(DETECCION, "C:\\A", null).instalaciones[0].nombre).toBeNull();
   });
 

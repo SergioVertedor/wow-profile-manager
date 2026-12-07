@@ -55,6 +55,14 @@ function instalacion(raiz: string, fuente: Instalacion["fuente"], nombre: string
 const DETECCION: Deteccion = {
   instalaciones: [instalacion("C:\\WoW", "registro", "Casa"), instalacion("E:\\Juegos\\WoW", "manual")],
   noEncontradas: [{ raiz: "F:\\Portable", nombre: null }],
+  ilegibles: [
+    {
+      raiz: "G:\\Bloqueada",
+      fuente: "manual",
+      nombre: null,
+      error: { codigo: "lecturaFallida", datos: { ruta: "G:\\Bloqueada\\.build.info", detalle: "Acceso denegado" } },
+    },
+  ],
   preferencias: null,
 };
 
@@ -69,22 +77,31 @@ describe("Instalaciones", () => {
     expect(within(tarjeta("Casa")).getByText("C:\\WoW")).toBeDefined();
     expect(within(tarjeta("Casa")).getByText("Registro de Windows · WoW Forever")).toBeDefined();
     expect(within(tarjeta("Instalación 2")).getByText("A mano · WoW Forever")).toBeDefined();
-    expect(within(tarjeta("Instalación 3")).getByText(/No encontrada/)).toBeDefined();
+    expect(within(tarjeta("Instalación 4")).getByText(/No encontrada/)).toBeDefined();
   });
 
-  it("solo las añadidas a mano, encontradas o no, se pueden quitar", async () => {
+  it("una instalación que no se puede leer avisa con el motivo, no como no encontrada", async () => {
+    pintar("es", { detectar_instalaciones: () => DETECCION });
+
+    await screen.findByRole("heading", { level: 2, name: "Casa" });
+    expect(within(tarjeta("Instalación 3")).getByText(/^No se puede leer:/).textContent).toContain("No se pudo leer G:\\Bloqueada\\.build.info: Acceso denegado");
+    expect(within(tarjeta("Instalación 3")).queryByText(/No encontrada/)).toBeNull();
+  });
+
+  it("solo las añadidas a mano, encontradas, ilegibles o no encontradas, se pueden quitar", async () => {
     pintar("es", { detectar_instalaciones: () => DETECCION });
 
     await screen.findByRole("heading", { level: 2, name: "Casa" });
     expect(within(tarjeta("Casa")).queryByRole("button", { name: /Quitar/ })).toBeNull();
     expect(within(tarjeta("Instalación 2")).getByRole("button", { name: "Quitar Instalación 2 de la lista" })).toBeDefined();
     expect(within(tarjeta("Instalación 3")).getByRole("button", { name: "Quitar Instalación 3 de la lista" })).toBeDefined();
+    expect(within(tarjeta("Instalación 4")).getByRole("button", { name: "Quitar Instalación 4 de la lista" })).toBeDefined();
   });
 
   it("quitar pide al núcleo esa raíz y vuelve a detectar", async () => {
     const llamadas = pintar("es", { detectar_instalaciones: () => DETECCION, quitar_carpeta: () => null });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Quitar Instalación 3 de la lista" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Quitar Instalación 4 de la lista" }));
 
     await waitFor(() => expect(contar(llamadas, "detectar_instalaciones")).toBe(2));
     expect(llamadas.find((l) => l.comando === "quitar_carpeta")?.argumentos).toEqual({ raiz: "F:\\Portable" });
@@ -171,7 +188,7 @@ describe("Instalaciones", () => {
   });
 
   it("sin ninguna instalación invita a añadir la carpeta", async () => {
-    pintar("en", { detectar_instalaciones: () => ({ instalaciones: [], noEncontradas: [], preferencias: null }) });
+    pintar("en", { detectar_instalaciones: () => ({ instalaciones: [], noEncontradas: [], ilegibles: [], preferencias: null }) });
 
     expect(await screen.findByText("No installations yet. Add your WoW folder by hand.")).toBeDefined();
   });

@@ -58,6 +58,7 @@ const DETECCION: Deteccion = {
     },
   ],
   noEncontradas: [],
+  ilegibles: [],
   preferencias: null,
 };
 

@@ -67,7 +67,8 @@ function Seleccion({ deteccion, actualizar, recargar }: PropsSeleccion) {
     return (
       <section className={css.pantalla}>
         <h1 className={css.titulo}>{t("personajes.titulo")}</h1>
-        <p className={css.nota}>{t("personajes.ninguna")}</p>
+        <AvisoIlegibles deteccion={deteccion} />
+        {deteccion.ilegibles.length === 0 && <p className={css.nota}>{t("personajes.ninguna")}</p>}
       </section>
     );
   }
@@ -100,6 +101,7 @@ function Seleccion({ deteccion, actualizar, recargar }: PropsSeleccion) {
           elegir={(clave) => setEleccion({ ...SIN_ELEGIR, version: clave })}
         />
       </header>
+      <AvisoIlegibles deteccion={deteccion} />
       <Avisos version={entrada.version} />
       {cuenta !== null && (
         <Cuerpo
@@ -209,6 +211,21 @@ function SelectorVersion({
 }
 
 /** Por qué una versión no tiene personajes que exportar: ámbar y con icono, para que no dependa solo del color. */
+/** Las instalaciones que no se pudieron leer no salen aquí: se avisa y el detalle está en Instalaciones (#120). */
+function AvisoIlegibles({ deteccion }: Readonly<{ deteccion: Deteccion }>) {
+  const { t } = useTranslation();
+  const count = deteccion.ilegibles.length;
+  if (count === 0) {
+    return null;
+  }
+  return (
+    <p className={css.aviso}>
+      <TriangleAlert aria-hidden size={16} strokeWidth={1.75} />
+      {t("personajes.ilegibles", { count })}
+    </p>
+  );
+}
+
 function Avisos({ version }: Readonly<{ version: VersionJuego }>) {
   const { t } = useTranslation();
   const avisos = [
