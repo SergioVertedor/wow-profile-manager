@@ -43,6 +43,9 @@ ureq = { version = "3", default-features = false, features = ["native-tls", "jso
 minisign-verify = "0.3"
 # Sustituir el `.exe` en uso en Windows.
 self-replace = "1.5"
+# Espacio libre en disco antes de escribir un paquete o instalar addons (#126), sin `unsafe` (prohibido en el
+# proyecto). Medido: +3 crates (`fs4`, y `windows-sys`/`windows-link` 0.101 en Windows).
+fs4 = { version = "1.1", default-features = false }
 # El `.sig` de `tauri signer` es la firma minisign en base64. Ya estaba en el árbol: sin crates nuevos.
 base64 = "0.23"
 

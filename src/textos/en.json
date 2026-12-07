@@ -92,7 +92,7 @@
     "exportacionSinVersion": "The game version or its interface number is unknown (.build.info or WTF/Config.wtf): log into the game once and try again.",
     "perfilNoValido": "The name is required and can be up to 80 characters; the description, up to 500.",
     "seleccionVacia": "Tick at least one thing to export.",
-    "paqueteDemasiadoGrande": "It is too large for a .wowprofile (at most 256 pieces, 32 MiB each and 128 MiB in total; 64 MiB per add-on and 512 MiB of add-ons).",
+    "paqueteDemasiadoGrande": "It is too large for a .wowprofile: too many pieces or too much configuration (add-on folders have no limit).",
     "addonNoEmpaquetado": "The {{addon}} add-on folder couldn't be packed: it may have changed since the dialog was opened.",
     "paqueteInvalido": "The file is not a valid profile: {{motivo}}",
     "versionPaquete": "This profile uses a newer version of the format ({{version}}). Update the app to import it.",
@@ -101,7 +101,8 @@
     "noRestaurable": "This operation is not restored from here: only one that was cut off halfway or could not be fully undone.",
     "operacionAMedias": "There is an unresolved operation (operation {{id}}): it was cut off halfway or could not be fully undone. Restore it from History or, if you already put things back by hand, delete it there. Until then no other operation runs.",
     "paqueteCambiado": "The profile file is no longer where you opened it, or it has changed. Open it again.",
-    "conflictosSinDecidir": "You still need to decide on what affects the whole account."
+    "conflictosSinDecidir": "You still need to decide on what affects the whole account.",
+    "sinEspacio": "There is not enough disk space: {{necesario, number}} MiB are needed and {{libre, number}} MiB are free. Nothing was written."
   },
   "versionApp": "Version {{version}}",
   "instalaciones": {
@@ -327,8 +328,7 @@
       "noExportables_one": "{{count}} add-on can't be taken: whoever imports will see it's missing",
       "noExportables_other": "{{count}} add-ons can't be taken: whoever imports will see they're missing",
       "motivo": {
-        "demasiadoGrande": "it is larger than 64 MiB.",
-        "demasiadosFicheros": "it has more than 4,096 files.",
+        "masDeLoDeclarado": "a file claims to be smaller than it is ({{detalle}}).",
         "rutaNoValida": "it has a name Windows doesn't allow or that can't be taken ({{detalle}}).",
         "enlace": "it has a Windows link or junction ({{detalle}}).",
         "noSeLee": "it can't be read."
@@ -346,7 +346,7 @@
     "piezaDemasiadoGrande": "one of its files is larger than it says.",
     "totalDemasiadoGrande": "its files are too large in total.",
     "piezaDanada": "one of its files is damaged or was modified.",
-    "addonNoValido": "one of its add-ons has files that would leave its folder, names Windows doesn't allow or too much content."
+    "addonNoValido": "one of its add-ons has files that would leave its folder, names Windows doesn't allow or files larger than they claim."
   },
   "importar": {
     "titulo": "Import",

@@ -50,10 +50,12 @@ Does not write to `WTF` and does not go into the history.
    action bar buttons do not travel** (the server stores them [V]). The bar layout, each button's key binding
    and the macros do travel.
    - If a piece already contains `@@WOWPROFILE:`, it is dropped from the package and the app says which one.
-   - Blocks if the format limits are exceeded (256 pieces, 32 MiB per piece, 128 MiB in total).
+   - Blocks if the format limits are exceeded (4,096 pieces; 32 MiB per configuration piece, 128 MiB of configuration
+     in total). Addon folders have no size limit.
 6. **Save.** Save dialog with `<character>-<YYYY-MM-DD>.wowprofile` already filled in, editable there: the
-   character's name in the data (or its folder) and the local date. It is written to a temporary file and renamed:
-   a failure does not leave a half-written `.wowprofile`.
+   character's name in the data (or its folder) and the local date. If the disk does not have room for it (counted
+   uncompressed plus compression and header overhead, an upper bound), nothing is written. It is written to a temporary file and renamed: a failure does not
+   leave a half-written `.wowprofile`.
 
 ## Import
 

@@ -61,9 +61,11 @@ pub enum ErrorNucleo {
     PerfilNoValido {},
     /// No se ha marcado ninguna pieza que exista.
     SeleccionVacia {},
-    /// Se pasa de los límites del formato (256 piezas, 32 MiB por pieza, 128 MiB en total; 64 MiB por addon y 512 MiB
-    /// de addons).
+    /// Se pasa de los límites de lo que el formato tiene en memoria: entradas y piezas de configuración. Las piezas de
+    /// addon no tienen tope (#126).
     PaqueteDemasiadoGrande {},
+    /// No hay sitio en el disco para lo que se va a escribir (bytes). No se ha escrito nada.
+    SinEspacio { necesario: u64, libre: u64 },
     /// La carpeta de un addon no se pudo empaquetar al guardar (cambió desde la propuesta, un enlace, un nombre que
     /// Windows no admite…). `detalle`, para el diagnóstico.
     AddonNoEmpaquetado { addon: String, detalle: String },

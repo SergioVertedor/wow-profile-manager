@@ -257,7 +257,7 @@ describe("ExportarPersonaje", () => {
       propuesta_exportacion: () => ({
         ...PROPUESTA,
         piezas: [pieza({ id: "macros", categoria: "macros" }), carpeta("Dominos"), carpeta("Details")],
-        carpetasNoExportables: [{ addon: "Enorme", motivo: { codigo: "demasiadoGrande" } }],
+        carpetasNoExportables: [{ addon: "Roto", motivo: { codigo: "enlace", detalle: "Libs" } }],
       }),
       exportar_personaje: () => ({ resultado: "exportada", fichero: "Druida.wowprofile" }),
     });
@@ -270,7 +270,7 @@ describe("ExportarPersonaje", () => {
     expect(aviso).toMatch(/El juego lo ejecuta/);
     expect(aviso).toMatch(/redistribuyan/);
     fireEvent.click(within(addons).getByText(/1 addon no se puede llevar/));
-    expect(within(addons).getByText("Enorme: ocupa más de 64 MiB.")).toBeTruthy();
+    expect(within(addons).getByText("Roto: tiene un enlace o una unión de Windows (Libs).")).toBeTruthy();
 
     fireEvent.click(within(addons).getByRole("button", { name: "Desmarcar todos" }));
     fireEvent.change(within(dialogo).getByRole("textbox", { name: "Nombre del perfil" }), {

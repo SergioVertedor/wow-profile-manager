@@ -1,5 +1,6 @@
 use super::*;
 use std::fs::{create_dir_all, write};
+use std::io::Cursor;
 
 /// Un ZIP hecho a mano, con los nombres tal cual (aunque sean peligrosos).
 fn zip_con(entradas: &[(&str, &[u8])]) -> Vec<u8> {
@@ -25,7 +26,7 @@ fn una_carpeta_va_y_vuelve_con_sus_subcarpetas_y_en_orden() {
     write(addon.join("nucleo.lua"), "local x = 1").unwrap();
     write(addon.join("Media/Iconos/a.tga"), [0u8, 1, 2, 255]).unwrap();
 
-    let ficheros = leer(&empaquetar(&addon).unwrap()).unwrap();
+    let ficheros = leer(&empaquetar(&addon, Vec::new()).unwrap()).unwrap();
 
     assert_eq!(
         rutas(&ficheros),
@@ -74,39 +75,59 @@ fn un_enlace_dentro_del_zip_no_se_acepta() {
     assert_eq!(leer(&bytes), Err(ErrorAddon::Enlace("enlace".into())));
 }
 
-#[test]
-fn descomprimir_para_en_el_limite_aunque_el_zip_ocupe_poco() {
-    // Una «bomba»: muchos ceros comprimen casi a nada.
-    let ceros = vec![0u8; usize::try_from(MAX_BYTES_ADDON).unwrap() + 1];
-    let zip = zip_con(&[("grande.bin", &ceros)]);
-    assert!(zip.len() < 1024 * 1024);
-
-    assert_eq!(leer(&zip), Err(ErrorAddon::DemasiadoGrande));
+/// Cambia el tamaño sin comprimir que declara cada fichero del ZIP (cabecera local y directorio central).
+fn declarar_tamano(zip: &mut [u8], tamano: u32) {
+    let parches = [(b"PK", 22), (b"PK", 24)];
+    for (firma, desplazamiento) in parches {
+        let mut i = 0;
+        while let Some(p) = zip[i..].windows(4).position(|w| w == firma) {
+            let inicio = i + p + desplazamiento;
+            zip[inicio..inicio + 4].copy_from_slice(&tamano.to_le_bytes());
+            i += p + 4;
+        }
+    }
 }
 
 #[test]
-fn demasiados_ficheros_no_se_aceptan() {
-    let nombres: Vec<String> = (0..=MAX_FICHEROS_ADDON)
-        .map(|i| format!("f{i}.lua"))
-        .collect();
-    let entradas: Vec<(&str, &[u8])> = nombres.iter().map(|n| (n.as_str(), &b""[..])).collect();
+fn un_fichero_que_descomprime_mas_de_lo_que_declara_no_se_acepta() {
+    // Una «bomba»: dice ocupar 10 bytes y descomprime 100.000. No se lee más allá de lo declarado más uno.
+    let mut zip = zip_con(&[("grande.bin", &vec![0u8; 100_000])]);
+    declarar_tamano(&mut zip, 10);
 
-    assert_eq!(
-        leer(&zip_con(&entradas)),
-        Err(ErrorAddon::DemasiadosFicheros)
-    );
+    // `zip` ya lo detecta al leer el byte de más; si no, lo pararía nuestro tope de lo declarado más uno.
+    let resultado = leer(&zip);
+    let rechazado = match &resultado {
+        Err(ErrorAddon::MasDeLoDeclarado(ruta)) => ruta == "grande.bin",
+        Err(ErrorAddon::NoSeLee(detalle)) => detalle.contains("larger than its declared"),
+        _ => false,
+    };
+    assert!(rechazado, "{resultado:?}");
 }
 
 #[test]
-fn una_carpeta_demasiado_grande_no_se_empaqueta() {
+fn validar_devuelve_lo_que_ocupa_sin_comprimir() {
+    let zip = zip_con(&[
+        ("a.lua", b"12345"),
+        ("Media/", b""),
+        ("Media/b.tga", &[0u8; 10]),
+    ]);
+
+    assert_eq!(validar(Cursor::new(zip)), Ok(15));
+}
+
+#[test]
+fn una_carpeta_sin_topes_de_tamano_ni_de_ficheros_se_empaqueta() {
+    // Antes había un tope de 4.096 ficheros por addon (#126): ya no.
     let tmp = tempfile::tempdir().unwrap();
-    let addon = tmp.path().join("Grande");
+    let addon = tmp.path().join("Muchos");
     create_dir_all(&addon).unwrap();
-    let mitad = usize::try_from(MAX_BYTES_ADDON / 2).unwrap() + 1;
-    write(addon.join("a.bin"), vec![0u8; mitad]).unwrap();
-    write(addon.join("b.bin"), vec![0u8; mitad]).unwrap();
+    for i in 0..5000 {
+        write(addon.join(format!("f{i}.lua")), "x").unwrap();
+    }
 
-    assert_eq!(empaquetar(&addon), Err(ErrorAddon::DemasiadoGrande));
+    let zip = empaquetar(&addon, Vec::new()).unwrap();
+
+    assert_eq!(validar(Cursor::new(zip)), Ok(5000));
 }
 
 #[test]
@@ -160,7 +181,7 @@ fn una_union_dentro_del_addon_no_se_sigue() {
 
     assert_eq!(medir(&addon), Err(ErrorAddon::Enlace("Libs".to_owned())));
     assert_eq!(
-        empaquetar(&addon),
+        empaquetar(&addon, Vec::new()),
         Err(ErrorAddon::Enlace("Libs".to_owned()))
     );
 }

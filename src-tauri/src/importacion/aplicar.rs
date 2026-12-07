@@ -4,7 +4,7 @@
 use super::{Accion, Destino, FicheroPlan, Grupo, Plan, PlanPersonaje};
 use crate::error::ErrorNucleo;
 use crate::operaciones::{
-    AccionImportar, Cargar, Escritura, InstalarCarpeta, Operaciones, PaqueteImportado, sha256,
+    AccionImportar, Escritura, InstalarCarpeta, Operaciones, PaqueteImportado, Recorrer, sha256,
 };
 use serde::Serialize;
 
@@ -83,7 +83,7 @@ pub fn aplicar(
     destinos: &[Destino],
     paquete: &PaqueteImportado,
     operaciones: &Operaciones,
-    cargar: &Cargar,
+    recorrer: &Recorrer,
     juego_en_marcha: impl Fn() -> bool + Copy,
 ) -> Result<Vec<ResultadoPersonaje>, ErrorNucleo> {
     if plan
@@ -107,7 +107,7 @@ pub fn aplicar(
                     destino,
                     paquete,
                     operaciones,
-                    cargar,
+                    recorrer,
                     juego_en_marcha,
                 );
                 parar = matches!(resultado, Resultado::Fallida { .. });
@@ -129,7 +129,7 @@ fn aplicar_uno(
     destino: &Destino,
     paquete: &PaqueteImportado,
     operaciones: &Operaciones,
-    cargar: &Cargar,
+    recorrer: &Recorrer,
     juego_en_marcha: impl Fn() -> bool,
 ) -> Resultado {
     let escrituras: Vec<Escritura> = a_escribir(plan).map(escritura).collect();
@@ -151,7 +151,7 @@ fn aplicar_uno(
         paquete.clone(),
         escrituras,
         carpetas,
-        cargar,
+        recorrer,
         juego_en_marcha,
     ) {
         Ok(operacion) => Resultado::Completa {

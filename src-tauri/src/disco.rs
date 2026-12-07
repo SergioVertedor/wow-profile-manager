@@ -1,4 +1,5 @@
-//! Lecturas de disco que comparten Detección y Descubrimiento. Solo lectura: este módulo no tiene nada que escriba.
+//! Lecturas de disco que comparten Detección, Descubrimiento y quien va a escribir (el espacio libre). Solo lectura:
+//! este módulo no tiene nada que escriba.
 
 use crate::error::ErrorNucleo;
 use std::path::{Path, PathBuf};
@@ -81,6 +82,23 @@ pub fn es_enlace(ruta: &Path) -> bool {
     std::fs::symlink_metadata(ruta).is_ok_and(|m| m.file_type().is_symlink())
 }
 
+/// Bytes libres en el disco de `ruta`, o de su primera carpeta superior que exista. `None` si no se puede saber: quien
+/// pregunta no bloquea por eso.
+pub fn espacio_libre(ruta: &Path) -> Option<u64> {
+    let existente = ruta.ancestors().find(|r| r.is_dir())?;
+    fs4::available_space(existente)
+        .inspect_err(|e| log::warn!("{}: no se sabe el espacio libre: {e}", existente.display()))
+        .ok()
+}
+
+/// Falla con `SinEspacio` si se sabe que en el disco de `ruta` no caben `necesario` bytes.
+pub fn exigir_espacio(ruta: &Path, necesario: u64) -> Result<(), ErrorNucleo> {
+    match espacio_libre(ruta) {
+        Some(libre) if libre < necesario => Err(ErrorNucleo::SinEspacio { necesario, libre }),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,5 +142,25 @@ mod tests {
     fn un_fichero_que_no_existe_es_none() {
         let tmp = tempfile::tempdir().unwrap();
         assert_eq!(leer_texto(&tmp.path().join("no")).unwrap(), None);
+    }
+
+    #[test]
+    fn el_espacio_libre_se_mira_en_la_primera_carpeta_que_existe() {
+        let tmp = tempfile::tempdir().unwrap();
+        let libre = espacio_libre(&tmp.path().join("no/existe/aun.wowprofile"));
+        assert!(libre.is_some_and(|b| b > 0), "{libre:?}");
+    }
+
+    #[test]
+    fn sin_sitio_para_lo_necesario_no_se_escribe() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(exigir_espacio(tmp.path(), 0).is_ok());
+        assert!(matches!(
+            exigir_espacio(tmp.path(), u64::MAX),
+            Err(ErrorNucleo::SinEspacio {
+                necesario: u64::MAX,
+                ..
+            })
+        ));
     }
 }
