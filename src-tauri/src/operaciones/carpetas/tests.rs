@@ -30,6 +30,7 @@ fn dominos() -> Vec<InstalarCarpeta> {
     vec![InstalarCarpeta {
         carpeta: "Dominos".into(),
         entrada: "carpeta-dominos".into(),
+        sustituir: false,
     }]
 }
 
@@ -205,6 +206,7 @@ fn una_ruta_del_diario_fuera_de_addons_no_se_usa() {
     let carpeta = CarpetaInstalada {
         ruta: "Interface/AddOns/Dominos".into(),
         entrada: "x".into(),
+        sustituye: false,
         ficheros: vec![FicheroInstalado {
             ruta: "../../../fuera.txt".into(),
             sha256: sha256(b"x"),
@@ -354,4 +356,94 @@ fn un_fichero_que_no_se_puede_leer_entero_no_deja_nada_a_medias() {
         "{resultado:?}"
     );
     assert!(en_addons(&e).is_empty(), "{:?}", en_addons(&e));
+}
+
+/// Al sustituir, si la instalación falla antes de apartar la carpeta del jugador, restaurar no la toca, aunque tenga
+/// ficheros iguales a los del paquete (#126).
+#[test]
+fn si_sustituir_falla_antes_de_apartar_la_carpeta_del_jugador_queda_entera() {
+    let e = escenario();
+    create_dir_all(addons(&e).join("Dominos/Media")).unwrap();
+    write(addons(&e).join("Dominos/Dominos.toc"), "## Title: Dominos").unwrap();
+    write(addons(&e).join("Dominos/mio.lua"), "mio").unwrap();
+    let veces = Cell::new(0);
+    let falla_al_instalar = |_: &str, visitar: &mut Visita| {
+        veces.set(veces.get() + 1);
+        if veces.get() == 1 {
+            return dar(ficheros(), visitar);
+        }
+        visitar("Dominos.toc", &mut FallaAMitad(3))
+    };
+    let sustituir = vec![InstalarCarpeta {
+        sustituir: true,
+        ..dominos().remove(0)
+    }];
+
+    let resultado = e.operaciones.importar(
+        &e.personaje,
+        paquete(),
+        Vec::new(),
+        sustituir,
+        &falla_al_instalar,
+        || false,
+    );
+
+    assert!(
+        matches!(resultado, Err(ErrorNucleo::OperacionFallida { .. })),
+        "{resultado:?}"
+    );
+    assert_eq!(
+        read_to_string(addons(&e).join("Dominos/Dominos.toc")).unwrap(),
+        "## Title: Dominos"
+    );
+    assert_eq!(
+        read_to_string(addons(&e).join("Dominos/mio.lua")).unwrap(),
+        "mio"
+    );
+    assert_eq!(en_addons(&e), ["Dominos"]);
+}
+
+/// Deshacer una sustitución cuando el jugador cambió algo después: lo cambiado se queda, la suya sigue apartada y el
+/// aviso previo lo dice.
+#[test]
+fn deshacer_una_sustitucion_con_cambios_avisa_de_que_la_anterior_no_vuelve() {
+    let e = escenario();
+    create_dir_all(addons(&e).join("Dominos")).unwrap();
+    write(addons(&e).join("Dominos/viejo.lua"), "viejo").unwrap();
+    let sustituir = vec![InstalarCarpeta {
+        sustituir: true,
+        ..dominos().remove(0)
+    }];
+    let id = e
+        .operaciones
+        .importar(
+            &e.personaje,
+            paquete(),
+            Vec::new(),
+            sustituir,
+            &cargar,
+            || false,
+        )
+        .unwrap();
+    write(addons(&e).join("Dominos/nuevo.lua"), "mio").unwrap();
+
+    let plan = e.operaciones.plan_deshacer(&id).unwrap();
+
+    assert!(
+        plan.addons_cambiados
+            .iter()
+            .any(|r| r.ends_with(crate::operaciones::SUFIJO_APARTADA)),
+        "{:?}",
+        plan.addons_cambiados
+    );
+    e.operaciones.deshacer(&id, &plan.huella, || false).unwrap();
+    assert!(addons(&e).join("Dominos/nuevo.lua").exists());
+    let apartada = en_addons(&e)
+        .into_iter()
+        .find(|n| n.ends_with(crate::operaciones::SUFIJO_APARTADA))
+        .expect("la anterior sigue apartada");
+    assert_eq!(
+        read_to_string(addons(&e).join(apartada).join("viejo.lua")).unwrap(),
+        "viejo"
+    );
 }

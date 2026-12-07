@@ -72,6 +72,7 @@ fn pedido() -> Pedido {
         seleccion: vec![ID.to_owned()],
         cuentas: Vec::new(),
         perfiles: Vec::new(),
+        sustituir: Vec::new(),
     }
 }
 

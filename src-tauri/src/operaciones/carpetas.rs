@@ -20,6 +20,8 @@ use std::path::{Path, PathBuf};
 
 /// La temporal no tiene un `.toc` con su nombre: el juego no la carga (`addons.rs`, `nombres_de_toc`).
 const PREFIJO_TEMPORAL: &str = ".wowprofile-";
+/// Lo que lleva detrás la carpeta que se aparta al sustituir.
+pub(crate) const SUFIJO_APARTADA: &str = "-anterior";
 
 /// Lo que dice el diario de una carpeta instalada.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +32,9 @@ pub(super) struct CarpetaInstalada {
     /// El id de la entrada del paquete de la que sale.
     pub entrada: String,
     pub ficheros: Vec<FicheroInstalado>,
+    /// Sustituye a una carpeta que ya había (#126): esa se aparta en `apartada()` y vuelve al deshacer.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sustituye: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +52,8 @@ pub struct InstalarCarpeta {
     pub carpeta: String,
     /// El id de la entrada del paquete.
     pub entrada: String,
+    /// Ya hay una carpeta con ese nombre y se sustituye: se aparta y se instala la del paquete.
+    pub sustituir: bool,
 }
 
 /// Un fichero de un addon: su ruta relativa (con `/`) y un lector de su contenido.
@@ -56,8 +63,8 @@ pub type Visita<'v> = dyn FnMut(&str, &mut dyn Read) -> Result<(), ErrorNucleo> 
 /// (#126). Se llama al preparar y otra vez al instalar.
 pub type Recorrer<'a> = dyn Fn(&str, &mut Visita) -> Result<(), ErrorNucleo> + 'a;
 
-/// El diario de cada carpeta: tiene que caer en `Interface/AddOns`, sin enlaces en el camino, no existir (sin
-/// distinguir mayúsculas) y no repetirse. Si alguna ya existe, el plan caducó.
+/// El diario de cada carpeta: tiene que caer en `Interface/AddOns`, sin enlaces en el camino y no repetirse. Tiene que
+/// no existir (sin distinguir mayúsculas), o existir si se sustituye: si no, el plan caducó.
 pub(super) fn preparar(
     raiz: &Path,
     carpetas: Vec<InstalarCarpeta>,
@@ -70,7 +77,7 @@ pub(super) fn preparar(
         if !segmento_literal(&carpeta.carpeta) || !vistas.insert(carpeta.carpeta.to_lowercase()) {
             return Err(fuera(&carpeta.carpeta));
         }
-        if existe_sin_mayusculas(&addons, &carpeta.carpeta)? {
+        if existe_sin_mayusculas(&addons, &carpeta.carpeta)? != carpeta.sustituir {
             return Err(ErrorNucleo::PlanCaducado {});
         }
         let mut ficheros = Vec::new();
@@ -87,13 +94,15 @@ pub(super) fn preparar(
             ruta: format!("{CARPETA_INTERFACE}/{CARPETA_ADDONS}/{}", carpeta.carpeta),
             entrada: carpeta.entrada,
             ficheros,
+            sustituye: carpeta.sustituir,
         });
     }
     Ok(preparadas)
 }
 
-/// Instala cada carpeta: la extrae en una temporal y la renombra. Los ficheros tienen que ser los del diario. Para en
-/// el primer fallo; quien llama restaura (`quitar`).
+/// Instala cada carpeta: la extrae en una temporal y la renombra. Los ficheros tienen que ser los del diario. Si
+/// sustituye a otra, esa se aparta antes con un nombre que el juego no carga. Para en el primer fallo; quien llama
+/// restaura (`quitar`).
 pub(super) fn instalar(
     raiz: &Path,
     operacion: &str,
@@ -120,13 +129,36 @@ pub(super) fn instalar(
         if esperados.next().is_some() {
             return Err(ErrorNucleo::PlanCaducado {});
         }
-        // Si la carpeta apareció entre medias, no se pisa: con contenido, renombrar fallaría igual.
+        // Si la carpeta apareció (o desapareció, al sustituir) entre medias, no se toca: el plan caducó.
         let addons = carpeta_addons(raiz)?;
         let nombre = destino.file_name().unwrap_or_default().to_string_lossy();
-        if existe_sin_mayusculas(&addons, &nombre)? {
+        if existe_sin_mayusculas(&addons, &nombre)? != carpeta.sustituye {
             return Err(ErrorNucleo::PlanCaducado {});
         }
-        std::fs::rename(&temporal, &destino).map_err(|e| ErrorNucleo::escritura(&destino, &e))?;
+        if carpeta.sustituye {
+            sustituir(&temporal, &destino, &apartada(&destino, operacion, n))?;
+        } else {
+            std::fs::rename(&temporal, &destino)
+                .map_err(|e| ErrorNucleo::escritura(&destino, &e))?;
+        }
+    }
+    Ok(())
+}
+
+/// Aparta la carpeta de `destino` en `anterior` y pone `nueva` en su sitio. Si lo segundo falla, la anterior vuelve.
+fn sustituir(nueva: &Path, destino: &Path, anterior: &Path) -> Result<(), ErrorNucleo> {
+    if !sin_enlaces(destino.parent().unwrap_or(destino), destino) {
+        return Err(super::enlace(destino));
+    }
+    std::fs::rename(destino, anterior).map_err(|e| ErrorNucleo::escritura(destino, &e))?;
+    if let Err(e) = std::fs::rename(nueva, destino) {
+        if let Err(vuelta) = std::fs::rename(anterior, destino) {
+            log::warn!(
+                "{}: no se pudo devolver a su sitio: {vuelta}",
+                anterior.display()
+            );
+        }
+        return Err(ErrorNucleo::escritura(destino, &e));
     }
     Ok(())
 }
@@ -146,16 +178,65 @@ pub(super) fn quitar(raiz: &Path, operacion: &str, carpetas: &[CarpetaInstalada]
             &carpeta.ficheros,
             true,
         ));
+        let anterior = apartada(&destino, operacion, n);
+        // Al sustituir, `destino` solo es lo instalado si la anterior está apartada: si no se llegó a apartar (o ya
+        // volvió), `destino` es la carpeta del jugador y no se toca.
+        if carpeta.sustituye && !anterior.exists() {
+            continue;
+        }
         quedan.extend(quitar_de(&destino, &carpeta.ficheros, false));
+        if carpeta.sustituye {
+            quedan.extend(devolver_anterior(&destino, &anterior));
+        }
     }
     quedan
 }
 
+/// Devuelve a su sitio la carpeta que se apartó al sustituir, si se apartó. Solo si lo instalado se quitó entero: si
+/// queda algo cambiado después, la anterior se queda apartada y se dice.
+fn devolver_anterior(destino: &Path, anterior: &Path) -> Option<String> {
+    if !anterior.exists() {
+        return None;
+    }
+    if destino.exists() {
+        return Some(anterior.display().to_string());
+    }
+    std::fs::rename(anterior, destino)
+        .err()
+        .map(|_| anterior.display().to_string())
+}
+
+/// Borra la carpeta apartada de cada sustitución: se llama al borrar la operación del historial, cuando ya no se va a
+/// deshacer. Devuelve lo que no se pudo borrar.
+pub(super) fn borrar_apartadas(
+    raiz: &Path,
+    operacion: &str,
+    carpetas: &[CarpetaInstalada],
+) -> Vec<String> {
+    carpetas
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.sustituye)
+        .filter_map(|(n, carpeta)| {
+            let anterior = apartada(&en_disco(raiz, &carpeta.ruta).ok()?, operacion, n);
+            let borrar = anterior.exists() && !es_enlace(&anterior);
+            (borrar && std::fs::remove_dir_all(&anterior).is_err())
+                .then(|| anterior.display().to_string())
+        })
+        .collect()
+}
+
 /// Lo que se quedará al deshacer, con su ruta en disco, para avisar antes: ficheros que ya no están como se instalaron,
-/// los que se añadieron después y, si la carpeta no se puede recorrer (un enlace dentro, por ejemplo), la carpeta.
-pub(super) fn cambiados(raiz: &Path, carpetas: &[CarpetaInstalada]) -> Vec<String> {
+/// los que se añadieron después y, si la carpeta no se puede recorrer (un enlace dentro, por ejemplo), la carpeta. Si
+/// la carpeta sustituyó a otra y algo se queda, la anterior no puede volver: también se dice.
+pub(super) fn cambiados(
+    raiz: &Path,
+    operacion: &str,
+    carpetas: &[CarpetaInstalada],
+) -> Vec<String> {
     let mut quedan = Vec::new();
-    for carpeta in carpetas {
+    for (n, carpeta) in carpetas.iter().enumerate() {
+        let antes = quedan.len();
         let Ok(destino) = en_disco(raiz, &carpeta.ruta) else {
             quedan.push(carpeta.ruta.clone());
             continue;
@@ -179,6 +260,10 @@ pub(super) fn cambiados(raiz: &Path, carpetas: &[CarpetaInstalada]) -> Vec<Strin
             if !intacto {
                 quedan.push(actual.display().to_string());
             }
+        }
+        let anterior = apartada(&destino, operacion, n);
+        if carpeta.sustituye && quedan.len() > antes && anterior.exists() {
+            quedan.push(anterior.display().to_string());
         }
     }
     quedan
@@ -263,6 +348,13 @@ fn sin_enlaces(base: &Path, ruta: &Path) -> bool {
 
 fn temporal(destino: &Path, operacion: &str, n: usize) -> PathBuf {
     destino.with_file_name(format!("{PREFIJO_TEMPORAL}{operacion}-{n}"))
+}
+
+/// Dónde se aparta la carpeta que se sustituye: junto a ella, con un nombre que el juego no carga.
+fn apartada(destino: &Path, operacion: &str, n: usize) -> PathBuf {
+    destino.with_file_name(format!(
+        "{PREFIJO_TEMPORAL}{operacion}-{n}{SUFIJO_APARTADA}"
+    ))
 }
 
 /// Si en `addons` hay algo que se llame `nombre`, sin distinguir mayúsculas (Windows no las distingue).

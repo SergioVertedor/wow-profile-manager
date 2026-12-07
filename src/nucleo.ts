@@ -411,6 +411,8 @@ export interface PedidoImportacion {
   seleccion: string[];
   cuentas: DecisionCuenta[];
   perfiles: DecisionPerfil[];
+  /** Carpetas de addon que el destino ya tiene con otra versión y se sustituyen (#126). */
+  sustituir: string[];
 }
 
 export type Cambio = "anadido" | "cambiado" | "quitado";
@@ -476,8 +478,14 @@ export interface PlanPersonaje {
 export interface AddonPlan {
   entrada: string;
   addon: string;
-  /** Ya hay algo con ese nombre en `Interface/AddOns`: no se toca. */
+  /** Ya hay algo con ese nombre en `Interface/AddOns`. */
   yaInstalado: boolean;
+  /** Es ese addon con otra versión (o sin saberla): se puede sustituir. */
+  sustituible: boolean;
+  /** Se sustituye: se pidió. */
+  sustituir: boolean;
+  versionInstalada: string | null;
+  versionPaquete: string | null;
   bytes: number;
 }
 

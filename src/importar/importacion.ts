@@ -101,12 +101,22 @@ export function pedidoDe(
   destinos: readonly Destino[],
   decisiones: ReadonlyMap<string, boolean>,
   perfiles: readonly DecisionPerfil[] = [],
+  sustituir: ReadonlySet<string> = new Set(),
 ): PedidoImportacion {
   const cuentas = decisionesPendientes(resumen, seleccion, destinos).flatMap(({ cuenta, entrada }) => {
     const aceptar = decisiones.get(claveDeDecision(cuenta, entrada));
     return aceptar === undefined ? [] : [{ cuenta, entrada, aceptar }];
   });
-  return { seleccion: [...seleccion], cuentas, perfiles: [...perfiles] };
+  return { seleccion: [...seleccion], cuentas, perfiles: [...perfiles], sustituir: [...sustituir] };
+}
+
+/** Marca o desmarca sustituir la carpeta de addon `entrada`. */
+export function alternarSustituir(sustituir: ReadonlySet<string>, entrada: string): Set<string> {
+  const nuevo = new Set(sustituir);
+  if (!nuevo.delete(entrada)) {
+    nuevo.add(entrada);
+  }
+  return nuevo;
 }
 
 /** Cambia (o pone) lo decidido con un perfil que ya existe en una cuenta. */

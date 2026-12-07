@@ -4,6 +4,7 @@ use super::super::{PaquetesAbiertos, Pedido};
 use super::*;
 use crate::deteccion::{self, PersonajeUbicado, Producto};
 use crate::operaciones::Operaciones;
+use crate::operaciones::SUFIJO_APARTADA;
 use crate::paquetes::{Ambito, CarpetaAddon, Categoria, Origen, Paquete, Perfil, Pieza, Tipo};
 use std::fs::{create_dir_all, read_to_string, write};
 use std::path::PathBuf;
@@ -122,6 +123,7 @@ fn pedido() -> Pedido {
         ],
         cuentas: Vec::new(),
         perfiles: Vec::new(),
+        sustituir: Vec::new(),
     }
 }
 
@@ -220,5 +222,135 @@ fn si_el_addon_aparece_entre_la_vista_previa_y_aplicar_no_se_aplica_nada() {
     assert_eq!(
         read_to_string(addons(&m).join("dominos/otro.toc")).unwrap(),
         "otro"
+    );
+}
+
+/// El destino tiene `Details` sin versión: se ofrece sustituir (#126). Pedido, aparta el suyo y pone el del paquete;
+/// deshacer lo devuelve; borrar la operación borra lo apartado.
+#[test]
+fn sustituir_aparta_el_addon_del_destino_y_deshacer_lo_devuelve() {
+    let m = mundo();
+    let pedido = Pedido {
+        sustituir: vec!["carpeta-details".into()],
+        ..pedido()
+    };
+    let vista = m
+        .abiertos
+        .vista_previa(&m.sha256, pjs(&m), &pedido, false)
+        .unwrap();
+    let details = &vista.plan.personajes[0].addons[1];
+    assert_eq!(
+        (details.ya_instalado, details.sustituible, details.sustituir),
+        (true, true, true)
+    );
+    let sin_pedir = m
+        .abiertos
+        .vista_previa(&m.sha256, pjs(&m), &self::pedido(), false)
+        .unwrap();
+    assert_ne!(
+        sin_pedir.huella, vista.huella,
+        "sustituir entra en la huella"
+    );
+
+    let resultados = m
+        .abiertos
+        .aplicar(
+            &m.sha256,
+            &vista.huella,
+            pjs(&m),
+            &pedido,
+            &m.operaciones,
+            || false,
+        )
+        .unwrap();
+
+    let Resultado::Completa {
+        operacion,
+        addons: instalados,
+        ..
+    } = &resultados[0].resultado
+    else {
+        panic!("{:?}", resultados[0].resultado);
+    };
+    assert_eq!(*instalados, 2);
+    let toc = addons(&m).join("Details/Details.toc");
+    assert_eq!(read_to_string(&toc).unwrap(), "## Title: Details");
+    let apartadas: Vec<_> = std::fs::read_dir(addons(&m))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(SUFIJO_APARTADA))
+        .collect();
+    assert_eq!(apartadas.len(), 1, "la del destino, apartada");
+
+    let plan = m.operaciones.plan_deshacer(operacion).unwrap();
+    m.operaciones
+        .deshacer(operacion, &plan.huella, || false)
+        .unwrap();
+
+    assert_eq!(
+        read_to_string(&toc).unwrap(),
+        "## Title: Details del destino"
+    );
+    assert!(!addons(&m).join(&apartadas[0]).exists());
+    assert!(!addons(&m).join("Dominos").exists());
+}
+
+#[test]
+fn borrar_la_operacion_borra_la_carpeta_apartada() {
+    let m = mundo();
+    let pedido = Pedido {
+        sustituir: vec!["carpeta-details".into()],
+        ..pedido()
+    };
+    let vista = m
+        .abiertos
+        .vista_previa(&m.sha256, pjs(&m), &pedido, false)
+        .unwrap();
+    let resultados = m
+        .abiertos
+        .aplicar(
+            &m.sha256,
+            &vista.huella,
+            pjs(&m),
+            &pedido,
+            &m.operaciones,
+            || false,
+        )
+        .unwrap();
+    let Resultado::Completa { operacion, .. } = &resultados[0].resultado else {
+        panic!("{:?}", resultados[0].resultado);
+    };
+
+    let apartadas = || {
+        std::fs::read_dir(addons(&m))
+            .unwrap()
+            .filter(|e| {
+                e.as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(SUFIJO_APARTADA)
+            })
+            .count()
+    };
+    assert_eq!(
+        apartadas(),
+        1,
+        "antes de borrar, la del destino está apartada"
+    );
+
+    m.operaciones.borrar(operacion, false).unwrap();
+
+    let quedan: Vec<_> = std::fs::read_dir(addons(&m))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        quedan.iter().all(|n| !n.ends_with(SUFIJO_APARTADA)),
+        "{quedan:?}"
+    );
+    assert_eq!(
+        read_to_string(addons(&m).join("Details/Details.toc")).unwrap(),
+        "## Title: Details"
     );
 }

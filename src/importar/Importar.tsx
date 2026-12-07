@@ -16,7 +16,7 @@ import {
 import type { Modo } from "../comun/modoSimple";
 import { mensajeDeError } from "../textos/errores";
 import { fechaLegible } from "../textos/formato";
-import { decidirPerfil, pedidoDe, seleccionPorDefecto, type Destino } from "./importacion";
+import { alternarSustituir, decidirPerfil, pedidoDe, seleccionPorDefecto, type Destino } from "./importacion";
 import css from "./Importar.module.css";
 import PasoDestino from "./PasoDestino";
 import PasoSeleccion from "./PasoSeleccion";
@@ -112,6 +112,7 @@ function Asistente({ resumen, deteccion, irAHistorial }: PropsAsistente) {
   const [seleccion, setSeleccion] = useState<ReadonlySet<string>>(() => seleccionPorDefecto(resumen));
   const [decisiones, setDecisiones] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [perfiles, setPerfiles] = useState<readonly DecisionPerfil[]>([]);
+  const [sustituir, setSustituir] = useState<ReadonlySet<string>>(new Set());
   // Dura mientras el paquete está abierto: volver al paso anterior no lo cambia (#105).
   const [modo, setModo] = useState<Modo>("simple");
   const lista = [...destinos.values()];
@@ -148,8 +149,9 @@ function Asistente({ resumen, deteccion, irAHistorial }: PropsAsistente) {
           <VistaPrevia
             resumen={resumen}
             destinos={lista}
-            pedido={pedidoDe(resumen, seleccion, lista, decisiones, perfiles)}
+            pedido={pedidoDe(resumen, seleccion, lista, decisiones, perfiles, sustituir)}
             decidirPerfil={(decision) => setPerfiles((actuales) => decidirPerfil(actuales, decision))}
+            alternarSustituir={(entrada) => setSustituir((actuales) => alternarSustituir(actuales, entrada))}
             alAplicar={(hechos) => {
               setResultados(hechos);
               setPaso("resultado");

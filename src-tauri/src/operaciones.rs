@@ -11,6 +11,8 @@ mod deshacer;
 mod historial;
 mod importar;
 
+#[cfg(test)]
+pub(crate) use carpetas::SUFIJO_APARTADA;
 pub use carpetas::{InstalarCarpeta, Recorrer, Visita};
 pub use deshacer::PlanDeshacer;
 pub use historial::Historial;

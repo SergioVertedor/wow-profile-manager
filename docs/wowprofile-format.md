@@ -215,9 +215,13 @@ export and on import.
   and whoever imports sees it before applying. The protection is elsewhere: no file in the ZIP may give more bytes than
   it declares, paths follow the rules above, and the importer checks that the disk has room before writing. Measured:
   a 190 MiB addon (132 files) packs into 82 MiB in 7 s and is read in under 1 s, using about 9 MiB of memory.
-- **On import**, the addon is installed in `Interface/AddOns/<addon>` **only if that folder does not exist**
-  (case-insensitive). One already installed is not touched, even if it is another version: the app warns. Undoing the
-  import deletes the folders it created.
+- **On import**, the addon is installed in `Interface/AddOns/<addon>` if that folder does not exist
+  (case-insensitive). If the destination already has that addon (with its `.toc`) and its version is not the one in
+  the package, or either is unknown, the preview offers to **replace** it, unchecked, with a warning. Replacing moves
+  the destination's folder aside, next to it, under a name the game does not load, and installs the package's one.
+  Anything else already there is not touched. Undoing the import deletes the folders it created and brings back the
+  ones it replaced, unless something changed in the new folder afterwards: then the old one stays set aside, and the
+  undo preview says so. Deleting the operation from the history deletes those set aside.
 
 ## Markers
 

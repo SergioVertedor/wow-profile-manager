@@ -5,7 +5,9 @@
 mod lectura;
 
 use lectura::id_de_entrada_valido;
-pub use lectura::{EntradaLeida, ManifiestoLeido, PaqueteLeido, leer_fichero, recorrer_carpeta};
+pub use lectura::{
+    AddonLeido, EntradaLeida, ManifiestoLeido, PaqueteLeido, leer_fichero, recorrer_carpeta,
+};
 
 use crate::error::ErrorNucleo;
 use crate::escritura::escribir_atomico_con;
