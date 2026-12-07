@@ -491,13 +491,18 @@
     },
     "carpetas": {
       "titulo": "Add-ons",
-      "aviso": "The package carries add-ons: code the game runs. Only import them if you trust whoever gave you the profile. Only the ones you don't have are installed; the ones you have aren't touched, even if they're a different version.",
+      "aviso": "The package brings add-ons: it is code the game runs. Import them only if you trust whoever gave you the profile. Those you don't have are installed; those you have in another version can be replaced in the preview.",
       "lista": "Add-ons in the package",
       "marcarTodas": "Tick all",
       "desmarcarTodas": "Untick all"
     },
     "addonSeInstala": "— installed",
-    "addonYaInstalado": "— you already have it: not touched"
+    "addonYaInstalado": "— you already have it: not touched",
+    "sustituir": {
+      "etiqueta": "Replace {{addon}} (you have {{instalada}}; the package brings {{paquete}})",
+      "aviso": "Your folder is set aside and the package's one takes its place. Undoing the import brings yours back, unless you changed something in the new one: then yours stays set aside, and you are told beforehand. Deleting the operation from the history deletes yours.",
+      "versionDesconocida": "an unknown version"
+    }
   },
   "restaurar": {
     "titulo": "Restore what changed in {{nombre}}?",

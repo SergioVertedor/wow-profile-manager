@@ -130,6 +130,7 @@ fn pedido(decidido: bool) -> Pedido {
             Vec::new()
         },
         perfiles: Vec::new(),
+        sustituir: Vec::new(),
     }
 }
 
@@ -198,6 +199,7 @@ fn un_personaje_sin_nada_que_escribir_no_crea_operacion() {
         seleccion: vec!["macros".into()],
         cuentas: Vec::new(),
         perfiles: Vec::new(),
+        sustituir: Vec::new(),
     };
     let huella = huella_vista(&m, &["A"], &solo_pj);
 

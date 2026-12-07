@@ -491,13 +491,18 @@
     },
     "carpetas": {
       "titulo": "Addons",
-      "aviso": "El paquete trae addons: es código que el juego ejecuta. Impórtalos solo si te fías de quien te pasó el perfil. Solo se instalan los que no tienes; los que ya tienes no se tocan, aunque sean de otra versión.",
+      "aviso": "El paquete trae addons: es código que el juego ejecuta. Impórtalos solo si te fías de quien te pasó el perfil. Se instalan los que no tienes; los que ya tienes con otra versión se pueden sustituir en la vista previa.",
       "lista": "Addons que trae el paquete",
       "marcarTodas": "Marcar todos",
       "desmarcarTodas": "Desmarcar todos"
     },
     "addonSeInstala": "— se instala",
-    "addonYaInstalado": "— ya lo tienes: no se toca"
+    "addonYaInstalado": "— ya lo tienes: no se toca",
+    "sustituir": {
+      "etiqueta": "Sustituir {{addon}} (tienes {{instalada}}; el paquete trae {{paquete}})",
+      "aviso": "Se aparta tu carpeta y se pone la del paquete. Al deshacer la importación vuelve la tuya, salvo que hayas cambiado algo en la nueva: entonces la tuya se queda apartada y se avisa antes. Si borras la operación del historial, la tuya se borra.",
+      "versionDesconocida": "una versión desconocida"
+    }
   },
   "restaurar": {
     "titulo": "¿Restaurar lo que cambió en {{nombre}}?",

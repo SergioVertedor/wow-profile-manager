@@ -59,8 +59,13 @@ pub fn huella(plan: &Plan) -> String {
         }
         for addon in &personaje.addons {
             texto.push_str(&format!(
-                "+{}\0{}\0{}\n",
-                addon.entrada, addon.addon, addon.ya_instalado
+                "+{}\0{}\0{}\0{}\0{}\0{}\n",
+                addon.entrada,
+                addon.addon,
+                addon.ya_instalado,
+                addon.sustituir,
+                addon.version_instalada.as_deref().unwrap_or("-"),
+                addon.version_paquete.as_deref().unwrap_or("-")
             ));
         }
         for conflicto in &personaje.conflictos {
@@ -136,10 +141,11 @@ fn aplicar_uno(
     let carpetas: Vec<InstalarCarpeta> = plan
         .addons
         .iter()
-        .filter(|a| !a.ya_instalado)
+        .filter(|a| a.se_escribe())
         .map(|a| InstalarCarpeta {
             carpeta: a.addon.clone(),
             entrada: a.entrada.clone(),
+            sustituir: a.sustituir,
         })
         .collect();
     if escrituras.is_empty() && carpetas.is_empty() {
