@@ -51,7 +51,8 @@ Does not write to `WTF` and does not go into the history.
    and the macros do travel.
    - If a piece already contains `@@WOWPROFILE:`, it is dropped from the package and the app says which one.
    - Blocks if the format limits are exceeded (256 pieces, 32 MiB per piece, 128 MiB in total).
-6. **Save.** Save dialog with `<name>.wowprofile` proposed. It is written to a temporary file and renamed:
+6. **Save.** Save dialog with `<character>-<YYYY-MM-DD>.wowprofile` already filled in, editable there: the
+   character's name in the data (or its folder) and the local date. It is written to a temporary file and renamed:
    a failure does not leave a half-written `.wowprofile`.
 
 ## Import
