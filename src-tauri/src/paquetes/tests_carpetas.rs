@@ -55,12 +55,13 @@ fn guardado(tmp: &Path) -> PathBuf {
     ruta
 }
 
-/// Un ZIP con estos ficheros, en este orden.
+/// Un ZIP con estos ficheros, en este orden y sin comprimir: una carpeta tiene que ir `stored` dentro del paquete.
 fn zip_de(ficheros: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     for (nombre, bytes) in ficheros {
-        zip.start_file(nombre.as_str(), SimpleFileOptions::default())
-            .unwrap();
+        let sin_comprimir =
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        zip.start_file(nombre.as_str(), sin_comprimir).unwrap();
         zip.write_all(bytes).unwrap();
     }
     zip.finish().unwrap().into_inner()
@@ -265,6 +266,120 @@ fn un_addon_que_saldria_de_su_carpeta_rechaza_el_paquete_entero() {
         let leido = retocado(tmp.path(), |_| {}, Some(pieza));
 
         assert_eq!(motivo(leido), MotivoPaquete::AddonNoValido, "{malo}");
+    }
+}
+
+/// Un paquete con los ficheros de `Interface`, junto a unos addons que no van en esa pieza.
+fn con_interfaz(tmp: &Path) -> PathBuf {
+    let interfaz = tmp.join("Interface");
+    carpeta(&interfaz.join("AddOns"));
+    create_dir_all(interfaz.join("Sonidos")).unwrap();
+    write(interfaz.join("Sonidos/aviso.ogg"), "1234").unwrap();
+    write(interfaz.join("logo.tga"), "12").unwrap();
+    create_dir_all(interfaz.join(".wowprofile-op-interfaz")).unwrap();
+    write(interfaz.join(".wowprofile-op-interfaz/x"), "x").unwrap();
+    let medida = crate::addon_zip::medir_interfaz(&interfaz).unwrap();
+    let ruta = tmp.join("p.wowprofile");
+    Paquete::nuevo(perfil(), origen(), Vec::new(), vec![pieza("macros", b"x")])
+        .unwrap()
+        .con_interfaz(Some(CarpetaInterfaz {
+            id: "ficheros-interfaz".into(),
+            origen: interfaz,
+            bytes: medida.bytes,
+            ficheros: medida.ficheros,
+        }))
+        .unwrap()
+        .guardar(&ruta)
+        .unwrap();
+    ruta
+}
+
+#[test]
+fn los_ficheros_de_interface_viajan_en_una_pieza_1_3_sin_los_addons() {
+    let tmp = tempfile::tempdir().unwrap();
+    let leido = leer_fichero(&con_interfaz(tmp.path())).unwrap();
+
+    assert_eq!(leido.manifiesto.formato.version, "1.3");
+    assert_eq!(leido.interfaz(), ["Sonidos/aviso.ogg", "logo.tga"]);
+    let entrada = &leido.manifiesto.entradas[1];
+    assert_eq!(
+        entrada.categoria_conocida(),
+        Some(Categoria::FicherosInterfaz)
+    );
+    assert_eq!(
+        (entrada.destino.as_str(), &entrada.addon),
+        ("interfaz", &None)
+    );
+    assert_eq!(leido.descomprimido(&entrada.id), 6);
+}
+
+/// La pieza de addon del paquete de prueba, convertida en la de `Interface`.
+fn a_interfaz(manifiesto: &mut Value) {
+    manifiesto["formato"]["version"] = json!("1.3");
+    let entrada = &mut manifiesto["entradas"][1];
+    entrada["categoria"] = json!("ficheros-interfaz");
+    entrada["destino"] = json!("interfaz");
+    entrada.as_object_mut().unwrap().remove("addon");
+}
+
+#[test]
+fn una_pieza_de_interface_no_puede_llevar_nada_en_addons() {
+    for (ruta, valida) in [
+        ("Sonidos/a.ogg", true),
+        ("AddOns/Dominos/Dominos.lua", false),
+        ("addons/Dominos/Dominos.lua", false),
+        ("AddOns", false),
+        ("../AddOns/x.lua", false),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let pieza = zip_de(&[(ruta.to_owned(), b"x".to_vec())]);
+        let leido = retocado(tmp.path(), a_interfaz, Some(pieza));
+        if valida {
+            assert_eq!(
+                leido.map(|p| p.interfaz().to_vec()),
+                Ok(vec![ruta.to_owned()])
+            );
+        } else {
+            assert_eq!(motivo(leido), MotivoPaquete::AddonNoValido, "{ruta}");
+        }
+    }
+}
+
+#[test]
+fn una_pieza_de_interface_mal_descrita_no_cumple_el_schema() {
+    let casos: [(&str, Value); 5] = [
+        ("destino", json!("addons/Dominos")),
+        ("ambito", json!("cuenta")),
+        ("tipo", json!("fichero")),
+        ("addon", json!("Dominos")),
+        ("perfil", json!("Default")),
+    ];
+    for (campo, valor) in casos {
+        let tmp = tempfile::tempdir().unwrap();
+        let cambiar = |m: &mut Value| {
+            a_interfaz(m);
+            m["entradas"][1][campo] = valor.clone();
+        };
+        let leido = retocado(tmp.path(), cambiar, None);
+        assert_eq!(motivo(leido), MotivoPaquete::ManifiestoNoValido, "{campo}");
+    }
+    // Ni en una versión anterior a la 1.3, ni dos veces.
+    let cambios: [fn(&mut Value); 2] = [
+        |m| {
+            a_interfaz(m);
+            m["formato"]["version"] = json!("1.2");
+        },
+        |m| {
+            a_interfaz(m);
+            let mut otra = m["entradas"][1].clone();
+            otra["id"] = json!("otra");
+            m["entradas"].as_array_mut().unwrap().push(otra);
+        },
+    ];
+    for cambiar in cambios {
+        let tmp = tempfile::tempdir().unwrap();
+        let leido = retocado(tmp.path(), cambiar, None);
+        assert_eq!(motivo(leido), MotivoPaquete::ManifiestoNoValido);
     }
 }
 

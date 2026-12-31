@@ -94,6 +94,7 @@
     "seleccionVacia": "Tick at least one thing to export.",
     "paqueteDemasiadoGrande": "It is too large for a .wowprofile: too many pieces or too much configuration (add-on folders have no limit).",
     "addonNoEmpaquetado": "The {{addon}} add-on folder couldn't be packed: it may have changed since the dialog was opened.",
+    "interfazNoEmpaquetada": "The sounds, textures and other Interface files couldn't be packed: they may have changed since the dialog was opened.",
     "paqueteInvalido": "The file is not a valid profile: {{motivo}}",
     "versionPaquete": "This profile uses a newer version of the format ({{version}}). Update the app to import it.",
     "paqueteNoAbierto": "The profile is no longer open. Open it again.",
@@ -218,7 +219,9 @@
     "deCuenta": "These belong to the account: they change for all its characters:",
     "addons_one": "{{count}} add-on that was installed is removed.",
     "addons_other": "{{count}} add-ons that were installed are removed.",
-    "addonsCambiados": "These files of those add-ons changed or were added later: they stay."
+    "interfaz_one": "{{count}} file that was added to Interface is removed.",
+    "interfaz_other": "{{count}} files that were added to Interface are removed.",
+    "addonsCambiados": "These installed files changed or were added later: they stay."
   },
   "borrar": {
     "titulo": "Delete operation {{id}}?",
@@ -242,7 +245,8 @@
       "modoEdicion": "Edit Mode",
       "addonsActivos": "Enabled addons",
       "configAddons": "Addon settings",
-      "carpetasAddons": "Addons (code)"
+      "carpetasAddons": "Addons (code)",
+      "ficherosInterfaz": "Sounds, textures and other Interface files"
     }
   },
   "exportar": {
@@ -264,7 +268,8 @@
       "marcos-banda": "Raid frames",
       "addons-activos": "Enabled add-ons",
       "config-addon": "Addon settings",
-      "addon": "Addon"
+      "addon": "Addon",
+      "ficheros-interfaz": "Sounds, textures and other Interface files"
     },
     "nada": "This character has nothing to export yet.",
     "barras": "What is on the action bar buttons does not travel: the server keeps it. Key bindings, macros and the list of enabled add-ons do.",
@@ -315,6 +320,10 @@
         "cuenta": "account",
         "personaje": "character"
       }
+    },
+    "interfaz": {
+      "explicacion": "Everything in the Interface folder outside AddOns.",
+      "noExportable": "The sounds, textures and other Interface files can't be taken:"
     },
     "carpetas": {
       "titulo": "Add-ons",
@@ -396,7 +405,8 @@
       "conflictos": "Undecided",
       "incompatibles": "Not imported",
       "noAplicables": "Not applied to this character",
-      "addons": "Add-ons"
+      "addons": "Add-ons",
+      "interfaz": "Sounds, textures and other Interface files"
     },
     "sinDecidir": "{{entrada}}: decide whether to apply it on this account.",
     "nadaQueImportar": "Nothing to import on this character.",
@@ -410,7 +420,8 @@
     },
     "otrasCategorias": {
       "config-addon": "Add-on settings",
-      "addon": "Add-on folder"
+      "addon": "Add-on folder",
+      "ficheros-interfaz": "Sounds, textures and other Interface files"
     },
     "aplicarImportacion": "Apply…",
     "noSePuedeAplicar": {
@@ -490,6 +501,10 @@
       "perfilDe": "{{nombre}}'s profile",
       "diseno": "Edit Mode layout “{{nombre}}”",
       "disenoActivo": "Starts using layout “{{nombre}}”"
+    },
+    "interfaz": {
+      "explicacion": "Those you don't have are added. Those you already have are not touched.",
+      "seAnade": "— added"
     },
     "carpetas": {
       "titulo": "Add-ons",

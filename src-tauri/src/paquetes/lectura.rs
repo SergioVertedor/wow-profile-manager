@@ -4,11 +4,11 @@
 //! en una al leer, por partes y sin topes de tamaño (#126), y se vuelven a leer del fichero al instalarlas.
 
 use super::{
-    AmbitoEntrada, CARPETA_DATOS, Categoria, MANIFIESTO, MAX_BYTES_PIEZA, MAX_BYTES_TOTAL,
-    MAX_CLAVES_QUITADAS, MAX_DEPENDENCIAS, MAX_ENLACE, MAX_PIEZAS, MAX_TITULO, MAX_VERSION,
-    NOMBRE_FORMATO, PREFIJO_DESTINO_ADDONS, Tipo, id_de_addon_valido,
+    AmbitoEntrada, CARPETA_DATOS, Categoria, DESTINO_INTERFAZ, MANIFIESTO, MAX_BYTES_PIEZA,
+    MAX_BYTES_TOTAL, MAX_CLAVES_QUITADAS, MAX_DEPENDENCIAS, MAX_ENLACE, MAX_PIEZAS, MAX_TITULO,
+    MAX_VERSION, NOMBRE_FORMATO, PREFIJO_DESTINO_ADDONS, Tipo, id_de_addon_valido,
 };
-use crate::addon_zip::{self, ErrorAddon};
+use crate::addon_zip::{self, ErrorAddon, ruta_de_interfaz_valida};
 use crate::error::{ErrorNucleo, MotivoPaquete};
 use crate::operaciones::{sha256, sha256_de};
 use serde::de::IntoDeserializer;
@@ -22,10 +22,13 @@ use zip::ZipArchive;
 /// `manifest.json` como mucho (paso 2).
 const MAX_BYTES_MANIFIESTO: u64 = 1024 * 1024;
 const MAYOR_ADMITIDA: &str = "1";
-/// La versión menor más nueva que entiende esta app. La 1.2 solo quita los topes de las piezas de addon (#126).
-const MENOR_CONOCIDA: u32 = 2;
+/// La versión menor más nueva que entiende esta app. La 1.2 solo quita los topes de las piezas de addon (#126)
+/// y la 1.3 añade la pieza de `Interface` (#137).
+const MENOR_CONOCIDA: u32 = 3;
 /// La que añade las piezas de addon.
 const MENOR_CON_ADDONS: u32 = 1;
+/// La que añade la pieza de `Interface` (#137).
+const MENOR_CON_INTERFAZ: u32 = 3;
 const MAX_NOMBRE_PERFIL: usize = 80;
 const MAX_DESCRIPCION: usize = 500;
 const MAX_ID_ENTRADA: usize = 64;
@@ -49,6 +52,7 @@ const CATEGORIAS_1_0: [&str; 10] = [
 ];
 const TIPOS_1_0: [&str; 4] = ["fichero", "fichero-filtrado", "perfil-acedb", "adaptador"];
 const CATEGORIA_ADDON: &str = "addon";
+const CATEGORIA_INTERFAZ: &str = "ficheros-interfaz";
 const TIPO_CARPETA: &str = "carpeta";
 const EXTENSIONES_DESTINO: [&str; 3] = ["txt", "wtf", "lua"];
 const MARCADORES: [&str; 2] = ["PERSONAJE", "REINO"];
@@ -89,16 +93,23 @@ pub struct PaqueteLeido {
     pub sha256: String,
     pub manifiesto: ManifiestoLeido,
     piezas: HashMap<String, Vec<u8>>,
-    /// Lo que ocupa sin comprimir cada pieza de addon, por `id`: lo que hará falta en disco al instalarla.
+    /// Lo que ocupa sin comprimir cada pieza que es una carpeta, por `id`: lo que hará falta en disco al instalarla.
     descomprimido: HashMap<String, u64>,
+    /// Los ficheros de la pieza de `Interface`, con rutas relativas a ella y ya comprobadas (#137).
+    interfaz: Vec<String>,
 }
 
 impl PaqueteLeido {
+    /// Los ficheros de la pieza de `Interface`; ninguno si el paquete no la lleva.
+    pub fn interfaz(&self) -> &[String] {
+        &self.interfaz
+    }
+
     pub fn pieza(&self, id: &str) -> Option<&[u8]> {
         self.piezas.get(id).map(Vec::as_slice)
     }
 
-    /// Lo que ocupará en disco la pieza de addon `id` al instalarla (0 si no es de addon).
+    /// Lo que ocupará en disco la pieza `id` al instalarla (0 si no es una carpeta).
     pub fn descomprimido(&self, id: &str) -> u64 {
         self.descomprimido.get(id).copied().unwrap_or_default()
     }
@@ -114,6 +125,7 @@ impl PaqueteLeido {
                 .map(|(id, bytes)| ((*id).to_owned(), bytes.to_vec()))
                 .collect(),
             descomprimido: HashMap::new(),
+            interfaz: Vec::new(),
         }
     }
 }
@@ -258,12 +270,14 @@ fn leer_zip<R: Read + Seek>(
     let PiezasLeidas {
         piezas,
         descomprimido,
+        interfaz,
     } = leer_piezas(&mut zip, &manifiesto, maximo_total)?;
     Ok(PaqueteLeido {
         sha256,
         manifiesto,
         piezas,
         descomprimido,
+        interfaz,
     })
 }
 
@@ -395,7 +409,10 @@ fn validar(m: &ManifiestoLeido, menor: u32) -> Result<(), String> {
             return Err(format!("entradas[{i}].id repetido"));
         }
     }
-    Ok(())
+    exigir(
+        m.entradas.iter().filter(|e| es_de_interfaz(e)).count() <= 1,
+        "entradas: ficheros-interfaz repetida",
+    )
 }
 
 fn exigir(cumple: bool, campo: &str) -> Result<(), String> {
@@ -462,10 +479,12 @@ fn validar_entrada(entrada: &EntradaLeida, menor: u32) -> Result<(), String> {
     exigir(id_de_entrada_valido(&entrada.id), "id")?;
     let mas_nueva = menor > MENOR_CONOCIDA;
     let con_addons = menor >= MENOR_CON_ADDONS;
+    let con_interfaz = menor >= MENOR_CON_INTERFAZ;
     let categoria = entrada.categoria.as_str();
     let tipo = entrada.tipo.as_str();
-    let categoria_conocida =
-        CATEGORIAS_1_0.contains(&categoria) || (con_addons && categoria == CATEGORIA_ADDON);
+    let categoria_conocida = CATEGORIAS_1_0.contains(&categoria)
+        || (con_addons && categoria == CATEGORIA_ADDON)
+        || (con_interfaz && categoria == CATEGORIA_INTERFAZ);
     let tipo_conocido = TIPOS_1_0.contains(&tipo) || (con_addons && tipo == TIPO_CARPETA);
     exigir(mas_nueva || categoria_conocida, "categoria")?;
     exigir(mas_nueva || tipo_conocido, "tipo")?;
@@ -474,7 +493,7 @@ fn validar_entrada(entrada: &EntradaLeida, menor: u32) -> Result<(), String> {
         "addon",
     )?;
     exigir(hash_valido(&entrada.sha256), "sha256")?;
-    if es_de_addon(entrada) {
+    if es_carpeta(entrada) {
         return validar_carpeta(entrada);
     }
     exigir(tipo != TIPO_CARPETA, "tipo")?;
@@ -490,14 +509,27 @@ fn es_de_addon(entrada: &EntradaLeida) -> bool {
     entrada.categoria == CATEGORIA_ADDON
 }
 
-/// Una pieza de addon: tipo `carpeta`, de la instalación, con destino `addons/<addon>` y nada más.
+/// La pieza es la de `Interface` sin `AddOns` (formato 1.3).
+fn es_de_interfaz(entrada: &EntradaLeida) -> bool {
+    entrada.categoria == CATEGORIA_INTERFAZ
+}
+
+/// La pieza es un ZIP con una carpeta de la instalación, que no se tiene en memoria.
+fn es_carpeta(entrada: &EntradaLeida) -> bool {
+    es_de_addon(entrada) || es_de_interfaz(entrada)
+}
+
+/// Una carpeta: tipo `carpeta`, de la instalación, con destino `addons/<addon>` o, sin addon, `interfaz`, y nada más.
 fn validar_carpeta(entrada: &EntradaLeida) -> Result<(), String> {
     exigir(entrada.tipo == TIPO_CARPETA, "tipo")?;
     exigir(entrada.ambito == AmbitoEntrada::Instalacion, "ambito")?;
-    let destino = entrada
-        .addon
-        .as_deref()
-        .map(|addon| format!("{PREFIJO_DESTINO_ADDONS}{addon}"));
+    let destino = if es_de_interfaz(entrada) {
+        exigir(entrada.addon.is_none(), "addon")?;
+        Some(DESTINO_INTERFAZ.to_owned())
+    } else {
+        let addon = entrada.addon.as_deref();
+        addon.map(|addon| format!("{PREFIJO_DESTINO_ADDONS}{addon}"))
+    };
     exigir(
         destino.as_deref() == Some(entrada.destino.as_str()),
         "destino",
@@ -684,10 +716,12 @@ fn comprobar_nombres<R: Read + Seek>(
     Ok(())
 }
 
-/// Lo que queda de leer las piezas: las de configuración, en memoria, y lo que ocupa sin comprimir cada pieza de addon.
+/// Lo que queda de leer las piezas: las de configuración, en memoria, y lo que ocupa sin comprimir cada
+/// carpeta, con la lista de ficheros de la de `Interface`.
 struct PiezasLeidas {
     piezas: HashMap<String, Vec<u8>>,
     descomprimido: HashMap<String, u64>,
+    interfaz: Vec<String>,
 }
 
 /// Pasos 4 y 5: cada pieza sin pasar de sus `bytes` + 1, y con su tamaño y su hash. Las de configuración, en memoria y
@@ -700,10 +734,16 @@ fn leer_piezas<R: Read + Seek>(
 ) -> Result<PiezasLeidas, ErrorNucleo> {
     let mut piezas = HashMap::new();
     let mut descomprimido = HashMap::new();
+    let mut interfaz = Vec::new();
     let mut total: u64 = 0;
     for entrada in &manifiesto.entradas {
-        if es_de_addon(entrada) {
-            let bytes = comprobar_carpeta(zip, entrada, |_, _| Ok(()))?;
+        if es_carpeta(entrada) {
+            let bytes = comprobar_carpeta(zip, entrada, |ruta, _| {
+                if es_de_interfaz(entrada) {
+                    interfaz.push(ruta.to_owned());
+                }
+                Ok(())
+            })?;
             descomprimido.insert(entrada.id.clone(), bytes);
             continue;
         }
@@ -720,10 +760,11 @@ fn leer_piezas<R: Read + Seek>(
     Ok(PiezasLeidas {
         piezas,
         descomprimido,
+        interfaz,
     })
 }
 
-/// Recorre los ficheros de una pieza de addon, leída otra vez del `.wowprofile` al instalarla: con su tamaño, su hash
+/// Recorre los ficheros de una pieza que es una carpeta, leída otra vez del `.wowprofile` al instalarla: con su tamaño, su hash
 /// y las reglas del ZIP de addon comprobados de nuevo, porque el fichero pudo cambiar desde que se abrió. Devuelve lo
 /// que ocupa sin comprimir.
 pub fn recorrer_carpeta(
@@ -731,7 +772,7 @@ pub fn recorrer_carpeta(
     entrada: &EntradaLeida,
     visitar: impl FnMut(&str, &mut dyn Read) -> Result<(), ErrorNucleo>,
 ) -> Result<u64, ErrorNucleo> {
-    if !es_de_addon(entrada) {
+    if !es_carpeta(entrada) {
         return Err(invalido(MotivoPaquete::AddonNoValido, entrada.id.clone()));
     }
     let fichero = std::fs::File::open(ruta).map_err(|e| ErrorNucleo::lectura(ruta, &e))?;
@@ -740,12 +781,12 @@ pub fn recorrer_carpeta(
     comprobar_carpeta(&mut zip, entrada, visitar)
 }
 
-/// Una pieza de addon: su tamaño y su hash, leyéndola por partes, y después su ZIP, en su sitio dentro del paquete
-/// (`stored`), sin copiarlo.
+/// Una pieza que es una carpeta: su tamaño y su hash, leyéndola por partes, y después su ZIP, en su sitio dentro del paquete
+/// (`stored`), sin copiarlo. La de `Interface` no puede llevar nada en `AddOns`: se saltaría las reglas de los addons.
 fn comprobar_carpeta<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     entrada: &EntradaLeida,
-    visitar: impl FnMut(&str, &mut dyn Read) -> Result<(), ErrorNucleo>,
+    mut visitar: impl FnMut(&str, &mut dyn Read) -> Result<(), ErrorNucleo>,
 ) -> Result<u64, ErrorNucleo> {
     let nombre = format!("{CARPETA_DATOS}{}", entrada.id);
     let ilegible = |e: &dyn std::fmt::Display| {
@@ -768,7 +809,13 @@ fn comprobar_carpeta<R: Read + Seek>(
     let en_su_sitio = zip
         .by_name_seek(&nombre)
         .map_err(|e| invalido(MotivoPaquete::AddonNoValido, format!("{nombre}: {e}")))?;
-    addon_zip::recorrer(en_su_sitio, visitar).map_err(|e| match e {
+    let con_ruta_propia = |ruta: &str, contenido: &mut dyn Read| {
+        if es_de_interfaz(entrada) && !ruta_de_interfaz_valida(ruta) {
+            return Err(ErrorAddon::RutaNoValida(ruta.to_owned()).into());
+        }
+        visitar(ruta, contenido)
+    };
+    addon_zip::recorrer(en_su_sitio, con_ruta_propia).map_err(|e| match e {
         ErrorNucleo::PaqueteInvalido {
             motivo: MotivoPaquete::AddonNoValido,
             detalle,
@@ -968,7 +1015,7 @@ mod tests {
     #[test]
     fn una_menor_mas_nueva_ignora_lo_desconocido_y_lo_marca() {
         let bytes = con_manifiesto(|m| {
-            m["formato"]["version"] = json!("1.3");
+            m["formato"]["version"] = json!("1.4");
             m["novedad"] = json!(true);
             m["entradas"][0]["categoria"] = json!("tablero");
             m["entradas"][0]["tipo"] = json!("parche");
@@ -983,7 +1030,7 @@ mod tests {
 
     #[test]
     fn en_las_versiones_conocidas_una_categoria_o_un_tipo_desconocidos_no_cumplen_el_schema() {
-        for version in ["1.0", "1.1", "1.2"] {
+        for version in ["1.0", "1.1", "1.2", "1.3"] {
             for (campo, valor) in [("categoria", "tablero"), ("tipo", "parche")] {
                 let bytes = con_manifiesto(|m| {
                     m["formato"]["version"] = json!(version);

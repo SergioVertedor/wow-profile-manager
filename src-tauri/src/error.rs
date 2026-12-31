@@ -69,6 +69,8 @@ pub enum ErrorNucleo {
     /// La carpeta de un addon no se pudo empaquetar al guardar (cambió desde la propuesta, un enlace, un nombre que
     /// Windows no admite…). `detalle`, para el diagnóstico.
     AddonNoEmpaquetado { addon: String, detalle: String },
+    /// Lo mismo con los ficheros de `Interface` fuera de `AddOns` (#137).
+    InterfazNoEmpaquetada { detalle: String },
     /// Un nombre propio demasiado largo o con caracteres de control.
     NombreNoValido { maximo: usize },
     /// El `.wowprofile` no cumple el formato. `detalle` dice dónde (para diagnóstico, no para el usuario).

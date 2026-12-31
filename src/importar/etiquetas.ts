@@ -19,8 +19,8 @@ const CATEGORIAS: readonly CategoriaFichero[] = [
 ];
 
 /** Sin nombre propio de fichero: solo se nombran. `addon` es la carpeta de un addon (formato 1.1). */
-const OTRAS: readonly string[] = ["config-addon", "addon"];
-type Otra = "config-addon" | "addon";
+const OTRAS: readonly string[] = ["config-addon", "addon", "ficheros-interfaz"];
+type Otra = "config-addon" | "addon" | "ficheros-interfaz";
 
 export function esCategoria(texto: string): texto is CategoriaFichero {
   return (CATEGORIAS as readonly string[]).includes(texto);

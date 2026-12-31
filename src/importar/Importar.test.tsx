@@ -101,6 +101,7 @@ const VISTA: VistaPrevia = {
         personaje: "Goldberg-Joestar",
         conflictos: ["macros-cuenta"],
         conflictosPerfil: [],
+        interfaz: null,
         noAplicables: [],
         addons: [],
         ficheros: [
@@ -571,6 +572,7 @@ describe("Importar", () => {
                 versionPaquete: "1.1.10",
               },
             ],
+            interfaz: { entrada: "ficheros-interfaz", nuevos: ["Sonidos/uno.ogg"], existentes: ["logo.tga"] },
           },
         ],
       },
@@ -592,7 +594,9 @@ describe("Importar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Siguiente" }));
 
     expect(await screen.findByText("— se instala")).toBeTruthy();
-    expect(screen.getByText("— ya lo tienes: no se toca")).toBeTruthy();
+    expect(screen.getByText("Sonidos/uno.ogg").textContent).toMatch(/se añade/);
+    expect(screen.getByText("logo.tga").textContent).toMatch(/ya lo tienes: no se toca/);
+    expect(screen.getAllByText("— ya lo tienes: no se toca")).toHaveLength(2);
     const pedido = llamadas.find((l) => l.comando === "plan_importacion")?.argumentos as {
       pedido: { seleccion: string[]; sustituir: string[] };
     };

@@ -126,6 +126,8 @@ pub struct Destino {
     /// Todo lo que hay en `Interface/AddOns`, en minúsculas, cargue o no el juego: una carpeta de addon solo se
     /// instala si no hay nada con su nombre (#73).
     pub en_addons: HashSet<String>,
+    /// De los ficheros de `Interface` que trae el paquete, los que aquí ya tienen algo en su sitio (#137).
+    pub en_interfaz: HashSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -158,6 +160,18 @@ pub struct PlanPersonaje {
     pub no_aplicables: Vec<NoAplicable>,
     /// Carpetas de addons del paquete (#73). Son de la instalación: van solo en el primer personaje.
     pub addons: Vec<AddonPlan>,
+    /// Ficheros de `Interface` fuera de `AddOns` (#137). Como los addons, solo en el primer personaje.
+    pub interfaz: Option<InterfazPlan>,
+}
+
+/// Los ficheros de `Interface` del plan: se añaden los que el destino no tiene; los demás no se tocan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InterfazPlan {
+    pub entrada: String,
+    /// Relativos a `Interface`, con `/`.
+    pub nuevos: Vec<String>,
+    pub existentes: Vec<String>,
 }
 
 /// Una carpeta de addon del plan: se instala si no hay ninguna con su nombre; si la hay, no se toca, salvo que sea ese
@@ -202,6 +216,10 @@ fn exigir_espacio_para_addons(
             .or_default();
         for addon in personaje.addons.iter().filter(|a| a.se_escribe()) {
             *necesario = necesario.saturating_add(paquete.descomprimido(&addon.entrada));
+        }
+        if let Some(interfaz) = personaje.interfaz.as_ref().filter(|i| !i.nuevos.is_empty()) {
+            // Por arriba: cuenta también los que ya existen.
+            *necesario = necesario.saturating_add(paquete.descomprimido(&interfaz.entrada));
         }
     }
     por_instalacion
@@ -394,7 +412,7 @@ pub fn resumen(paquete: &PaqueteLeido) -> Resumen {
 }
 
 fn entrada_resumen(entrada: &EntradaLeida, paquete: &PaqueteLeido) -> EntradaResumen {
-    if es_carpeta(entrada) {
+    if es_carpeta(entrada) || es_interfaz(entrada) {
         return resumen_de_carpeta(entrada);
     }
     let clasificada = clasificar(entrada, paquete);
@@ -432,7 +450,7 @@ fn entrada_resumen(entrada: &EntradaLeida, paquete: &PaqueteLeido) -> EntradaRes
     }
 }
 
-/// La carpeta de un addon (formato 1.1): marcada como el resto (#73), de la instalación.
+/// La carpeta de un addon (formato 1.1) o los ficheros de `Interface` (1.3): marcada como el resto (#73), de la instalación.
 fn resumen_de_carpeta(entrada: &EntradaLeida) -> EntradaResumen {
     EntradaResumen {
         id: entrada.id.clone(),
@@ -456,6 +474,12 @@ fn es_carpeta(entrada: &EntradaLeida) -> bool {
     entrada.categoria_conocida() == Some(Categoria::Addon)
         && entrada.tipo_conocido() == Some(Tipo::Carpeta)
         && entrada.addon.is_some()
+}
+
+/// La pieza con los ficheros de `Interface` fuera de `AddOns` (#137).
+fn es_interfaz(entrada: &EntradaLeida) -> bool {
+    entrada.categoria_conocida() == Some(Categoria::FicherosInterfaz)
+        && entrada.tipo_conocido() == Some(Tipo::Carpeta)
 }
 
 /// Todos de una misma instalación y de la versión del juego del paquete, sin repetir. Si no, no se planifica.
@@ -518,13 +542,40 @@ pub fn leer_destino(
     } else {
         HashSet::new()
     };
+    let en_interfaz = ocupados_en_interfaz(&personaje.raiz_version, paquete.interfaz())?;
     Ok(Destino {
         personaje,
         actuales,
         instalados: versiones.keys().cloned().collect(),
         versiones,
         en_addons,
+        en_interfaz,
     })
+}
+
+/// De `rutas` (relativas a `Interface`), las que ya tienen algo en su sitio, o un fichero donde haría falta una carpeta.
+fn ocupados_en_interfaz(raiz: &Path, rutas: &[String]) -> Result<HashSet<String>, ErrorNucleo> {
+    let mut ocupados = HashSet::new();
+    for ruta in rutas {
+        if esta_ocupada(&raiz.join(deteccion::CARPETA_INTERFACE), ruta)? {
+            ocupados.insert(ruta.clone());
+        }
+    }
+    Ok(ocupados)
+}
+
+fn esta_ocupada(interfaz: &Path, relativa: &str) -> Result<bool, ErrorNucleo> {
+    let mut tramo = interfaz.to_path_buf();
+    let mut es_carpeta = true;
+    for parte in relativa.split('/') {
+        tramo.push(parte);
+        match std::fs::symlink_metadata(&tramo) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(!es_carpeta),
+            Err(e) => return Err(ErrorNucleo::lectura(&tramo, &e)),
+            Ok(datos) => es_carpeta = !datos.is_file(),
+        }
+    }
+    Ok(true)
 }
 
 /// Los nombres de lo que hay en `carpeta`, en minúsculas. Si no existe, ninguno.
@@ -588,12 +639,17 @@ pub fn planificar(
     let mut importables = Vec::new();
     let mut de_addons = Vec::new();
     let mut carpetas = Vec::new();
+    let mut interfaz = None;
     for entrada in &paquete.manifiesto.entradas {
         if !pedido.seleccion.contains(&entrada.id) {
             continue;
         }
         if es_carpeta(entrada) {
             carpetas.push(entrada);
+            continue;
+        }
+        if es_interfaz(entrada) {
+            interfaz = Some(entrada);
             continue;
         }
         match clasificar(entrada, paquete) {
@@ -633,11 +689,29 @@ pub fn planificar(
     }
     if let (Some(plan), Some(destino)) = (personajes.first_mut(), destinos.first()) {
         plan.addons = planificar_carpetas(destino, &carpetas, &paquete.manifiesto.addons, pedido);
+        plan.interfaz = interfaz.map(|e| planificar_interfaz(destino, e, paquete.interfaz()));
     }
     Ok(Plan {
         personajes,
         incompatibles,
     })
+}
+
+/// Los ficheros de `Interface`: se añaden los que el destino no tiene.
+fn planificar_interfaz(
+    destino: &Destino,
+    entrada: &EntradaLeida,
+    ficheros: &[String],
+) -> InterfazPlan {
+    let (existentes, nuevos) = ficheros
+        .iter()
+        .cloned()
+        .partition(|ruta| destino.en_interfaz.contains(ruta));
+    InterfazPlan {
+        entrada: entrada.id.clone(),
+        nuevos,
+        existentes,
+    }
 }
 
 /// Las carpetas de addons, en el primer personaje: son de la instalación, comprobada igual para todos.
@@ -748,6 +822,7 @@ fn planificar_personaje<'a>(
         conflictos_perfil: Vec::new(),
         no_aplicables,
         addons: Vec::new(),
+        interfaz: None,
     }
 }
 
@@ -1138,6 +1213,7 @@ mod tests {
                 .collect(),
             instalados: HashSet::new(),
             en_addons: HashSet::new(),
+            en_interfaz: HashSet::new(),
             versiones: HashMap::new(),
         }
     }

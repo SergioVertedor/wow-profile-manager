@@ -32,6 +32,7 @@ Does not write to `WTF` and does not go into the history.
    | what | default |
    |---|---|
    | macros, key bindings, click bindings, options, chat, windows, Edit Mode, enabled addons, raid frames | checked |
+   | files in `Interface` outside `AddOns` (sounds, textures, fonts…) | checked |
    | addon piece that comes from an adapter rule or from an AceDB variable | checked |
    | addon piece that comes from a generic rule (account, per character, or account with characters) | **unchecked**, with the warning of its rule and any hints found ([details](adapters.md#decision-order)) |
    | addon with `noExportar` (do not export) or no data | not shown |
@@ -113,6 +114,7 @@ The package entries, by category and, in `config-addon`, by addon. For each addo
 | adapter the app does not know, from another addon or from a **newer** version than its own; piece that is not data only | not imported, with its reason (an adapter from an older version is: the app's rule applies it) |
 | destination addon outside the `versionesAddon` range of a rule with `entera` or `excluir` | like the others, with the warning in the preview: the selection belongs to the package and does not know what each destination has |
 | addon not installed at the destination | as if it were installed (checked, or unchecked if of type `fichero`), with the "addon missing" warning in the preview [V: the client keeps the `SavedVariables` of an uninstalled addon; [H] it loads it when installed] |
+| files in `Interface` outside `AddOns` ([piece](wowprofile-format.md#interface-files-piece-13)) | checked: only the ones the destination does not have are added |
 | entry that affects the whole destination account: those going to `cuenta/` (general macros, account options), account generics and adapter rules with `ambito: cuenta` not limited to `soloPersonaje` | **undecided**, once per destination account: the player accepts or removes it in that account before applying. With several characters from the same account, it is written in the first one's operation and the others show "Unchanged" |
 | AceDB profile whose name already exists at the destination and is different (also a module's) | **undecided** in the preview, once per account: rename (proposes the first free `<name> (n)`) or overwrite. If it is identical, there is nothing to decide |
 
