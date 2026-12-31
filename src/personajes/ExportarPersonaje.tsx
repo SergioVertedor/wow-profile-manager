@@ -11,6 +11,7 @@ import { agrupar, type Modo } from "../comun/modoSimple";
 import SeleccionSimple from "../comun/SeleccionSimple";
 import SelectorModo from "../comun/SelectorModo";
 import CarpetasAddons from "./CarpetasAddons";
+import CarpetasSimple from "./CarpetasSimple";
 import ConfigAddons from "./ConfigAddons";
 import {
   exportarPersonaje,
@@ -212,6 +213,9 @@ function Formulario({
   const deAddons = propuesta.piezas.filter((p) => p.categoria === "config-addon");
   const carpetas = propuesta.piezas.filter((p) => p.categoria === "addon");
   const hayPiezas = propuesta.piezas.length > 0;
+  // En simple se elige lo que el núcleo marca. Si no marca ningún addon, la casilla los ofrece todos (#136).
+  const sinAddonsEnUso = !carpetas.some((p) => p.marcada);
+  const enSimple = (p: PiezaPropuesta) => p.marcada || (sinAddonsEnUso && p.categoria === "addon");
   return (
     <>
       {propuesta.juegoAbierto && (
@@ -244,16 +248,13 @@ function Formulario({
       )}
       {hayPiezas && modo === "simple" && (
         <SeleccionSimple
-          grupos={agrupar(propuesta.piezas, (p) => p.marcada)}
+          grupos={agrupar(propuesta.piezas, enSimple)}
           marcadas={marcadas}
           cambiar={cambiar}
           bloqueado={bloqueado}
           avisos={{
             carpetasAddons: (
-              <p className={estiloDialogo.aviso}>
-                <TriangleAlert aria-hidden size={16} strokeWidth={1.75} />
-                {t("exportar.carpetas.aviso")} {t("exportar.carpetas.porDefectoSimple")}
-              </p>
+              <CarpetasSimple carpetas={carpetas} marcadas={marcadas} marcar={marcar} desmarcar={desmarcar} />
             ),
           }}
         />
