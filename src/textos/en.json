@@ -324,7 +324,9 @@
       "marcados_one": "Ticked: {{count}} addon, {{tamano}} uncompressed.",
       "marcados_other": "Ticked: {{count}} addons, {{tamano}} uncompressed.",
       "porDefecto": "The ones this character uses start ticked, and so do their dependencies, optional ones too, except those the character has disabled.",
-      "porDefectoSimple": "The ones this character uses and their dependencies are included. To pick others, switch to advanced mode.",
+      "porDefectoSimple": "To pick them one by one, switch to advanced mode.",
+      "noUsados_one": "Also the installed add-on this character doesn't use ({{count}})",
+      "noUsados_other": "Also the installed add-ons this character doesn't use ({{count}})",
       "noExportables_one": "{{count}} add-on can't be taken: whoever imports will see it's missing",
       "noExportables_other": "{{count}} add-ons can't be taken: whoever imports will see they're missing",
       "motivo": {

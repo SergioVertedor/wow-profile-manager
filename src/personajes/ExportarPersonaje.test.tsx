@@ -349,6 +349,40 @@ describe("ExportarPersonaje", () => {
     expect(llamadas[llamadas.length - 1].argumentos).toMatchObject({ seleccion: ["macros", "dominos-perfil"] });
   });
 
+  it("en simple se pueden añadir los addons que el personaje no usa, y el total los cuenta", async () => {
+    const carpeta = (addon: string, marcada: boolean) =>
+      pieza({ id: `carpeta-${addon.toLowerCase()}`, categoria: "addon", tipo: "carpeta", ambito: "instalacion", addon, marcada });
+    pintar({
+      propuesta_exportacion: () => ({
+        ...PROPUESTA,
+        piezas: [carpeta("Dominos", true), carpeta("OpenMap", false), carpeta("Details", false)],
+      }),
+    });
+    const vista = await abrir();
+    const noUsados = within(vista).getByRole("checkbox", { name: /que este personaje no usa \(2\)/ }) as HTMLInputElement;
+    expect(noUsados.checked).toBe(false);
+    expect(within(vista).getByText(/^Marcado: 1 addon,/)).toBeTruthy();
+
+    fireEvent.click(noUsados);
+    expect(noUsados.checked).toBe(true);
+    expect(within(vista).getByText(/^Marcados: 3 addons,/)).toBeTruthy();
+
+    fireEvent.click(noUsados);
+    expect(within(vista).getByText(/^Marcado: 1 addon,/)).toBeTruthy();
+  });
+
+  it("si el personaje no usa ningún addon, la casilla sale desmarcada y los lleva todos", async () => {
+    const carpeta = (addon: string) =>
+      pieza({ id: `carpeta-${addon.toLowerCase()}`, categoria: "addon", tipo: "carpeta", ambito: "instalacion", addon, marcada: false });
+    pintar({ propuesta_exportacion: () => ({ ...PROPUESTA, piezas: [carpeta("Dominos"), carpeta("Details")] }) });
+    const vista = await abrir();
+    const casillas = within(vista).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(casillas.map((c) => [c.labels?.[0]?.textContent, c.checked])).toEqual([["Addons (código)", false]]);
+
+    fireEvent.click(casillas[0]);
+    expect(within(vista).getByText(/^Marcados: 2 addons,/)).toBeTruthy();
+  });
+
   it("cambiar de modo conserva lo marcado; lo tocado en avanzado sale indeterminado en simple", async () => {
     pintar({ propuesta_exportacion: () => CON_ADDONS });
     const dialogo = await abrir();

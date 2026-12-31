@@ -324,7 +324,9 @@
       "marcados_one": "Marcado: {{count}} addon, {{tamano}} sin comprimir.",
       "marcados_other": "Marcados: {{count}} addons, {{tamano}} sin comprimir.",
       "porDefecto": "Salen marcados los que usa el personaje y sus dependencias, también las opcionales, salvo las que tiene desactivadas.",
-      "porDefectoSimple": "Se llevan los que usa el personaje y sus dependencias. Para elegir otros, pasa al modo avanzado.",
+      "porDefectoSimple": "Para elegirlos uno a uno, pasa al modo avanzado.",
+      "noUsados_one": "También el addon instalado que este personaje no usa ({{count}})",
+      "noUsados_other": "También los addons instalados que este personaje no usa ({{count}})",
       "noExportables_one": "{{count}} addon no se puede llevar: quien importe verá que le falta",
       "noExportables_other": "{{count}} addons no se pueden llevar: quien importe verá que le faltan",
       "motivo": {
