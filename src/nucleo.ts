@@ -46,6 +46,7 @@ export type ErrorNucleo =
   | { codigo: "paqueteDemasiadoGrande"; datos: Record<string, never> }
   | { codigo: "sinEspacio"; datos: { necesario: number; libre: number } }
   | { codigo: "addonNoEmpaquetado"; datos: { addon: string; detalle: string } }
+  | { codigo: "interfazNoEmpaquetada"; datos: { detalle: string } }
   | { codigo: "paqueteInvalido"; datos: { motivo: MotivoPaquete; detalle: string } }
   | { codigo: "versionPaquete"; datos: { version: string } }
   | { codigo: "paqueteNoAbierto"; datos: Record<string, never> }
@@ -124,6 +125,10 @@ export interface Addon {
   dependencias: string[];
   /** `OptionalDeps` del `.toc`. */
   dependenciasOpcionales: string[];
+  /** `DefaultState: disabled` del `.toc`. */
+  desactivadoPorDefecto: boolean;
+  /** `AllowLoadGameType` del `.toc`; vacío si no se limita a ningún tipo de juego. */
+  tiposDeJuego: string[];
   svCuenta: string[];
   svPersonaje: string[];
 }
@@ -207,8 +212,11 @@ export type CategoriaFichero =
   | "marcos-banda"
   | "addons-activos";
 
-/** Todas las que exporta la app. `addon` es la carpeta de un addon, con su código (formato 1.1, #73). */
-export type Categoria = CategoriaFichero | "config-addon" | "addon";
+/**
+ * Todas las que exporta la app. `addon` es la carpeta de un addon, con su código (formato 1.1, #73);
+ * `ficheros-interfaz`, lo que hay en `Interface` fuera de `AddOns` (formato 1.3, #137).
+ */
+export type Categoria = CategoriaFichero | "config-addon" | "addon" | "ficheros-interfaz";
 
 /** Cómo se extrajo una pieza (`Tipo` en `src-tauri/src/paquetes.rs`). */
 export type TipoPieza = "fichero" | "fichero-filtrado" | "perfil-acedb" | "adaptador" | "carpeta";
@@ -310,6 +318,8 @@ export interface PropuestaExportacion {
   noExportables: NoExportable[];
   /** Addons cuya carpeta no se puede llevar, con su motivo. */
   carpetasNoExportables: CarpetaNoExportable[];
+  /** Por qué no se pueden llevar los ficheros de `Interface` fuera de `AddOns`, si los hay. */
+  interfazNoExportable: MotivoCarpeta | null;
   juegoAbierto: boolean;
 }
 
@@ -472,6 +482,17 @@ export interface PlanPersonaje {
   noAplicables: { entrada: string; motivo: MotivoNoAplicable }[];
   /** Carpetas de addons (#73): son de la instalación, solo vienen en el primer personaje. */
   addons: AddonPlan[];
+  /** Ficheros de `Interface` fuera de `AddOns` (#137): como los addons, solo en el primer personaje. */
+  interfaz: InterfazPlan | null;
+}
+
+/** Los ficheros de `Interface` del plan, con rutas relativas a ella (`InterfazPlan` en `src-tauri/src/importacion.rs`). */
+export interface InterfazPlan {
+  entrada: string;
+  /** Los que el destino no tiene: se añaden. */
+  nuevos: string[];
+  /** Los que ya tiene: no se tocan. */
+  existentes: string[];
 }
 
 /** Una carpeta de addon del plan (`AddonPlan` en `src-tauri/src/importacion.rs`). */
@@ -631,7 +652,9 @@ export interface PlanDeshacer {
   deCuenta: string[];
   /** Carpetas de addons que instaló la importación: se quitan. */
   addons: string[];
-  /** Ficheros de esos addons que cambiaron desde que se instalaron: se quedan. */
+  /** Cuántos ficheros añadió la importación en `Interface`, fuera de `AddOns`: se quitan. */
+  interfaz: number;
+  /** Ficheros instalados que cambiaron desde entonces: se quedan. */
   addonsCambiados: string[];
   huella: string;
 }

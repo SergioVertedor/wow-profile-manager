@@ -63,6 +63,7 @@ fn destino(cuenta: &str, carpeta: &str, actuales: &[(&str, &str)]) -> Destino {
             .collect(),
         instalados: HashSet::new(),
         en_addons: HashSet::new(),
+        en_interfaz: HashSet::new(),
         versiones: HashMap::new(),
     }
 }

@@ -1,9 +1,10 @@
-# The `.wowprofile` format 1.2
+# The `.wowprofile` format 1.3
 
 A `.wowprofile` carries the configuration of one WoW character to another, usually another player's on another
 computer, and optionally the addons it uses. This document is the contract between export and import. Version
-`1.1` adds [addon pieces](#addon-pieces-11) to `1.0`, and `1.2` removes their size limits; a package without addons is
-still written as `1.0`. The manifest
+`1.1` adds [addon pieces](#addon-pieces-11) to `1.0`, `1.2` removes their size limits and `1.3` adds the
+[Interface files piece](#interface-files-piece-13). A package is written with the lowest version that covers what it
+carries: `1.0` without addons, `1.2` with them, `1.3` only with Interface files. The manifest
 is validated with [`wowprofile.schema.json`](wowprofile.schema.json) (JSON Schema 2020-12). The measurements behind it
 are in [`wow-forever-compatibility.md`](wow-forever-compatibility.md).
 
@@ -41,7 +42,7 @@ datos/<id>           ← one piece per manifest entry, bytes as is
 | field | required | what it is |
 |---|---|---|
 | `formato.nombre` | yes | always `"wowprofile"` |
-| `formato.version` | yes | `"MAYOR.MENOR"` (major.minor); this document is `1.2` (`1.0` if there are no addon pieces) |
+| `formato.version` | yes | `"MAYOR.MENOR"` (major.minor); this document is `1.3` (`1.2` without Interface files, `1.0` also without addon pieces) |
 | `perfil.nombre` | yes | descriptive name set by the user (1–80 characters) |
 | `perfil.descripcion` | no | free text (up to 500) |
 | `perfil.creado` | yes | export date, RFC 3339 in UTC (`…Z`) |
@@ -49,7 +50,7 @@ datos/<id>           ← one piece per manifest entry, bytes as is
 | `origen.build` | yes | client version, e.g. `1.60.1.70938` |
 | `origen.interfaz` | yes | interface number, e.g. `16001` |
 | `origen.clase` | no | character class (`DRUID`…), only if it could be determined; used to warn, never to block. The app does not write it yet: it cannot be read reliably from the files |
-| `addons[]` | yes | addons the package mentions: those of its `config-addon` pieces and the installed ones its `AddOns.txt` leaves enabled (may be empty) |
+| `addons[]` | yes | addons the package mentions: those of its `config-addon` pieces, those with an addon piece and, if `AddOns.txt` travels, the installed ones that load with it (may be empty) |
 | `entradas[]` | yes | one per piece in `datos/` |
 
 ### `addons[]`
@@ -72,8 +73,8 @@ also an [addon piece](#addon-pieces-11) for it.
 | `id` | yes | `^[a-z0-9][a-z0-9-]{0,63}$`; the piece is at `datos/<id>` |
 | `categoria` | yes | what the user sees when choosing what to import (table below) |
 | `tipo` | yes | how the piece was extracted and how it is applied (table below) |
-| `ambito` | yes | where it was in the source: `personaje` (character) or `cuenta` (account); `instalacion` (installation) for an addon piece |
-| `destino` | yes | logical path where it is applied by default: `personaje/<fichero>` or `cuenta/[SavedVariables/]<fichero>`; `addons/<carpeta>` for an addon piece |
+| `ambito` | yes | where it was in the source: `personaje` (character) or `cuenta` (account); `instalacion` (installation) for an addon or Interface files piece |
+| `destino` | yes | logical path where it is applied by default: `personaje/<fichero>` or `cuenta/[SavedVariables/]<fichero>`; `addons/<carpeta>` for an addon piece; `interfaz` for the Interface files one |
 | `addon` | depends on type | `id` of the addon it belongs to |
 | `sha256` | yes | SHA-256 of the piece, in lowercase hexadecimal |
 | `bytes` | yes | exact size of the piece |
@@ -101,6 +102,7 @@ stores them.
 | `config-addon` (addon configuration) | `perfil-acedb` (AceDB profile), `fichero` or `adaptador` | `cuenta/SavedVariables/<addon>.lua` or `personaje/SavedVariables/<addon>.lua`, with `<addon>` = the addon folder (this is how the game stores its variables) |
 | `marcos-banda` (raid frames) | `fichero` | `personaje/CUFProfiles.txt` |
 | `addon` (1.1) | `carpeta` (folder) | `addons/<carpeta>`, with `<carpeta>` = `addon` |
+| `ficheros-interfaz` (Interface files, 1.3) | `carpeta` | `interfaz` |
 
 Rules for file categories:
 
@@ -202,7 +204,8 @@ export and on import.
 
 - **What travels.** On export, the app offers the folders of every installed addon that can be packed, with the
   warning. The ones the
-  character uses start checked (those its `AddOns.txt` enables and those with configuration in the package), and so do
+  character uses start checked (those its `AddOns.txt` enables, those it does not list but the game loads anyway
+  ([`data-model.md`](data-model.md)) and those with configuration in the package), and so do
   their installed dependencies, required or optional, also the indirect ones, except those the character's
   `AddOns.txt` disables. The rest start unchecked.
 - **The piece.** A ZIP (`deflate`) with the folder's files and paths relative to it, separated by `/`. It goes inside
@@ -222,6 +225,19 @@ export and on import.
   Anything else already there is not touched. Undoing the import deletes the folders it created and brings back the
   ones it replaced, unless something changed in the new folder afterwards: then the old one stays set aside, and the
   undo preview says so. Deleting the operation from the history deletes those set aside.
+
+## Interface files piece (1.3)
+
+A `ficheros-interfaz` piece holds what is in the `Interface` folder outside `AddOns`: sounds, textures, fonts and other
+loose files the player or an addon uses. At most one per package.
+
+- **What travels.** Every file under `Interface` except the `AddOns` folder (case-insensitive) and the app's own
+  temporary folders (`.wowprofile-*`). It starts checked on export; with no such files it is not offered. If something
+  in it cannot be packed (a link, a name Windows does not write as is), the piece does not travel and the app says why.
+- **The piece** is a ZIP with the same rules as an addon one, with paths relative to `Interface`. The importer rejects
+  the whole package if a path starts with `AddOns`: an addon only comes in as an addon piece, with its own checks.
+- **On import**, only the files the destination does not have are added. Those already there are never touched or
+  replaced, and the preview lists both. Undoing the import deletes the files it added, unless they changed afterwards.
 
 ## Markers
 
@@ -272,7 +288,7 @@ comes from treating everything as data, from logical paths, from the preview and
 
 ## Versions
 
-- `MAYOR.MENOR` (major.minor). This document defines `1.2`; `1.1` is the same with size limits on addon pieces (64 MiB
+- `MAYOR.MENOR` (major.minor). This document defines `1.3`; `1.2` is the same without the Interface files piece, `1.1` also has size limits on addon pieces (64 MiB
   and 4,096 files each, 512 MiB in all, 256 entries), and `1.0` is the same without addon pieces.
 - **Minor**: adding categories, types or optional fields. An app that reads `1.0` can open a `1.3`.
 - **Major**: changing the meaning of a field, removing a required one or changing the container.
@@ -282,6 +298,8 @@ comes from treating everything as data, from logical paths, from the preview and
   published: `1.1` arrives before the app's first release.
 - An app that reads `1.1` opens a `1.2` while it stays within the `1.1` limits; one with an addon piece over 64 MiB or
   more than 256 entries is rejected as not matching the format, and the user has to update the app.
+- An app that only reads `1.2` (up to 0.2.3) rejects a `1.3` package that carries Interface files: a folder piece that is
+  not an addon does not fit its format. The user has to update the app, or the exporter can uncheck that piece.
 
 ## Example
 

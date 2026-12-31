@@ -18,6 +18,10 @@ pub struct Toc {
     /// `## OptionalDeps`. Puede nombrar dependencias de hecho (Questie no arranca sin QuestieDB, que declara aquí
     /// [V: `Modules/VersionCheckDB.lua` de Questie 12.18.0, #124]) y también librerías que el addon ya trae dentro.
     pub dependencias_opcionales: Vec<String>,
+    /// `## DefaultState: disabled`: el juego no lo carga hasta que el jugador lo activa.
+    pub desactivado_por_defecto: bool,
+    /// `## AllowLoadGameType` (`standard`, `camelot`…): vacío si el addon no se limita a ningún tipo de juego.
+    pub tipos_de_juego: Vec<String>,
     /// `## SavedVariables`: variables de la cuenta.
     pub sv_cuenta: Vec<String>,
     /// `## SavedVariablesPerCharacter`: variables de cada personaje.
@@ -52,6 +56,10 @@ pub fn leer(texto: &str) -> Toc {
         enlace: texto_de("x-website"),
         dependencias,
         dependencias_opcionales: lista_de("optionaldeps"),
+        desactivado_por_defecto: campos
+            .get("defaultstate")
+            .is_some_and(|v| v.eq_ignore_ascii_case("disabled")),
+        tipos_de_juego: lista_de("allowloadgametype"),
         sv_cuenta: lista_de("savedvariables"),
         sv_personaje: lista_de("savedvariablespercharacter"),
     }
@@ -137,6 +145,8 @@ mod tests {
                 enlace: Some("https://github.com/x/y".into()),
                 dependencias: vec![],
                 dependencias_opcionales: vec![],
+                desactivado_por_defecto: false,
+                tipos_de_juego: vec![],
                 sv_cuenta: vec!["APRSettings".into(), "APRData".into()],
                 sv_personaje: vec!["APRNavigationCharacterSettings".into()],
             }
@@ -173,6 +183,14 @@ mod tests {
         );
         assert_eq!(toc.dependencias, ["Details", "Masque", "BlizzMove"]);
         assert_eq!(toc.dependencias_opcionales, ["Ace3"]);
+    }
+
+    #[test]
+    fn estado_por_defecto_y_tipos_de_juego() {
+        let toc = leer("## DefaultState: Disabled\n## AllowLoadGameType: standard, camelot\n");
+        assert!(toc.desactivado_por_defecto);
+        assert_eq!(toc.tipos_de_juego, ["standard", "camelot"]);
+        assert!(!leer("## DefaultState: enabled").desactivado_por_defecto);
     }
 
     #[test]

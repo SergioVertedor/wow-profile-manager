@@ -10,7 +10,8 @@ export type GrupoSimple =
   | "modoEdicion"
   | "addonsActivos"
   | "configAddons"
-  | "carpetasAddons";
+  | "carpetasAddons"
+  | "ficherosInterfaz";
 
 /** Orden en que salen las casillas. */
 export const GRUPOS_SIMPLES: readonly GrupoSimple[] = [
@@ -21,6 +22,7 @@ export const GRUPOS_SIMPLES: readonly GrupoSimple[] = [
   "addonsActivos",
   "configAddons",
   "carpetasAddons",
+  "ficherosInterfaz",
 ];
 
 const GRUPO_DE_CATEGORIA: ReadonlyMap<string, GrupoSimple> = new Map<string, GrupoSimple>([
@@ -35,6 +37,7 @@ const GRUPO_DE_CATEGORIA: ReadonlyMap<string, GrupoSimple> = new Map<string, Gru
   ["addons-activos", "addonsActivos"],
   ["config-addon", "configAddons"],
   ["addon", "carpetasAddons"],
+  ["ficheros-interfaz", "ficherosInterfaz"],
 ]);
 
 /** El grupo de una categoría. Una que esta versión no conoce (paquete más nuevo) no tiene: solo en avanzado. */

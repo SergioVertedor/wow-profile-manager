@@ -8,6 +8,7 @@ import ListaQuitadas, { type TextoDeMotivo } from "../comun/ListaQuitadas";
 import {
   pedirPlanImportacion,
   type AddonPlan,
+  type InterfazPlan,
   type AvisoFichero,
   type ConflictoPerfil,
   type DecisionPerfil,
@@ -234,6 +235,7 @@ function Personaje({
           </ul>
         </div>
       )}
+      {plan.interfaz !== null && <FicherosInterfaz plan={plan.interfaz} />}
       {plan.noAplicables.length > 0 && (
         <div>
           <h3 className={css.grupo}>{t("importar.grupos.noAplicables")}</h3>
@@ -249,6 +251,7 @@ function Personaje({
       )}
       {plan.ficheros.length === 0 &&
         plan.addons.length === 0 &&
+        plan.interfaz === null &&
         plan.conflictos.length === 0 &&
         plan.conflictosPerfil.length === 0 && (
         <p className={css.nota}>{t("importar.nadaQueImportar")}</p>
@@ -403,6 +406,28 @@ function PerfilQueExiste({
         </p>
       )}
     </fieldset>
+  );
+}
+
+/** Los ficheros de `Interface` fuera de `AddOns` (#137): los que se añaden y los que ya están, que no se tocan. */
+function FicherosInterfaz({ plan }: Readonly<{ plan: InterfazPlan }>) {
+  const { t } = useTranslation();
+  return (
+    <div>
+      <h3 className={css.grupo}>{t("importar.grupos.interfaz")}</h3>
+      <ul className={css.ficheros}>
+        {plan.nuevos.map((ruta) => (
+          <li key={ruta}>
+            {ruta} <span className={css.secundarioTexto}>{t("importar.interfaz.seAnade")}</span>
+          </li>
+        ))}
+        {plan.existentes.map((ruta) => (
+          <li key={ruta}>
+            {ruta} <span className={css.secundarioTexto}>{t("importar.addonYaInstalado")}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

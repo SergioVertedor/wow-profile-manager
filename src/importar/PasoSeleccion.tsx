@@ -44,6 +44,7 @@ export default function PasoSeleccion({ modo, cambiarModo, ...props }: PropsPaso
                 {t("importar.carpetas.aviso")}
               </p>
             ),
+            ficherosInterfaz: <p className={css.nota}>{t("importar.interfaz.explicacion")}</p>,
           }}
         />
       ) : (

@@ -6,6 +6,7 @@
 //! planificar. Las carpetas de addons (#73) se instalan después de los ficheros (`carpetas.rs`).
 
 use super::carpetas::{self, InstalarCarpeta, Recorrer};
+use super::interfaz::{self, InstalarInterfaz};
 use super::{
     Accion, Antes, Cambio, Despues, Diario, ESQUEMA, Estado, MAXIMO_CAMBIOS, Operaciones, Tipo,
     ahora_rfc3339, base_de, comprobar, comprobar_bases, contenido, copia_n, destino_de, ejecutar,
@@ -57,16 +58,25 @@ pub struct Escritura {
     pub antes_sha256: Option<String>,
 }
 
+/// Lo que se instala en `Interface`, sacado del plan.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Instalaciones {
+    /// Carpetas de addons, en `Interface/AddOns`.
+    pub carpetas: Vec<InstalarCarpeta>,
+    /// Ficheros de fuera de `AddOns` (#137).
+    pub interfaz: Option<InstalarInterfaz>,
+}
+
 impl Operaciones {
-    /// Escribe `escrituras` en el `WTF` de `personaje` e instala `carpetas` en `Interface/AddOns` de su versión, como
-    /// una operación `importacion`. Si algún fichero ya no está como al planificar o alguna carpeta ya existe, no crea
+    /// Escribe `escrituras` en el `WTF` de `personaje` y añade `instalaciones` en `Interface` de su versión, como una
+    /// operación `importacion`. Si algún fichero ya no está como al planificar o alguna carpeta ya existe, no crea
     /// nada (`PlanCaducado`). Devuelve el id de la operación.
     pub fn importar(
         &self,
         personaje: &PersonajeUbicado,
         paquete: PaqueteImportado,
         escrituras: Vec<Escritura>,
-        carpetas: Vec<InstalarCarpeta>,
+        instalaciones: Instalaciones,
         recorrer: &Recorrer,
         juego_en_marcha: impl Fn() -> bool,
     ) -> Result<String, ErrorNucleo> {
@@ -78,8 +88,13 @@ impl Operaciones {
         self.recuperar_sin_cerrojo(&juego_en_marcha);
         self.sin_operacion_por_resolver()?;
         let (mut diario, contenidos) = preparar(personaje, paquete, escrituras)?;
-        diario.carpetas = carpetas::preparar(&personaje.raiz_version, carpetas, recorrer)?;
-        if diario.cambios.is_empty() && diario.carpetas.is_empty() {
+        let raiz = &personaje.raiz_version;
+        diario.carpetas = carpetas::preparar(raiz, instalaciones.carpetas, recorrer)?;
+        diario.interfaz = instalaciones
+            .interfaz
+            .map(|pedido| interfaz::preparar(raiz, pedido, recorrer))
+            .transpose()?;
+        if diario.cambios.is_empty() && diario.carpetas.is_empty() && diario.interfaz.is_none() {
             return Err(ErrorNucleo::PlanCaducado {});
         }
         let (id, dir) = self.nueva_carpeta()?;
@@ -91,12 +106,12 @@ impl Operaciones {
         }
         ejecutar(&dir, diario, &juego_en_marcha, |diario| {
             escribir(diario, &contenidos)?;
-            carpetas::instalar(
-                &diario.destino.raiz_version,
-                &diario.id,
-                &diario.carpetas,
-                recorrer,
-            )
+            let raiz = &diario.destino.raiz_version;
+            carpetas::instalar(raiz, &diario.id, &diario.carpetas, recorrer)?;
+            match &diario.interfaz {
+                Some(interfaz) => interfaz::instalar(raiz, &diario.id, interfaz, recorrer),
+                None => Ok(()),
+            }
         })
     }
 }
@@ -147,6 +162,7 @@ fn preparar(
         destino,
         cambios,
         carpetas: Vec::new(),
+        interfaz: None,
     };
     comprobar_bases(&diario)?;
     let mut copias = 0;

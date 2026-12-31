@@ -9,13 +9,14 @@
 //!   instaló: lo que cambió después se queda.
 
 use super::carpetas::{self, CarpetaInstalada};
+use super::interfaz::{self, InterfazInstalada};
 use super::{
     Accion, Antes, Cambio, Despues, Destino, Diario, ESQUEMA, Estado, MAXIMO_CAMBIOS, Operaciones,
     Tipo, ahora_rfc3339, base_de, comprobar, comprobar_bases, contenido, copia_n, ejecutar,
     en_disco, ficheros_de, guardar, leer, relativa_con_barras, ruta_segura, sha256,
     sigue_como_antes,
 };
-use crate::deteccion::producto_de;
+use crate::deteccion::{CARPETA_INTERFACE, producto_de};
 use crate::disco::{clave_de_ruta, subcarpetas};
 use crate::error::ErrorNucleo;
 use crate::escritura::escribir_atomico;
@@ -38,7 +39,9 @@ pub struct PlanDeshacer {
     pub de_cuenta: Vec<String>,
     /// Carpetas de addons que instaló la importación: se quitan.
     pub addons: Vec<String>,
-    /// Ficheros de esos addons que cambiaron desde que se instalaron: se quedan.
+    /// Cuántos ficheros añadió la importación en `Interface`, fuera de `AddOns`: se quitan (#137).
+    pub interfaz: usize,
+    /// Ficheros instalados (de esos addons o de `Interface`) que cambiaron desde entonces: se quedan.
     pub addons_cambiados: Vec<String>,
     /// Huella del estado actual de esos ficheros: deshacer solo sigue si no ha cambiado desde que se enseñó.
     pub huella: String,
@@ -52,6 +55,9 @@ struct Preparado {
     fuentes: Vec<Option<PathBuf>>,
     /// Las carpetas de addons de la importación y sus ficheros que ya no están como se instalaron.
     carpetas: Vec<CarpetaInstalada>,
+    interfaz: Option<InterfazInstalada>,
+    /// Los de `interfaz` que siguen como se añadieron: los demás se quedan.
+    de_interfaz_intactos: usize,
     addons_cambiados: Vec<String>,
 }
 
@@ -77,6 +83,7 @@ impl Preparado {
                 .map(|c| c.ruta.clone())
                 .collect(),
             addons: self.carpetas.iter().map(|c| c.ruta.clone()).collect(),
+            interfaz: self.de_interfaz_intactos,
             addons_cambiados: self.addons_cambiados.clone(),
             huella: self.huella(),
         }
@@ -127,6 +134,7 @@ impl Operaciones {
             destino: preparado.original.destino,
             cambios: preparado.cambios,
             carpetas: preparado.carpetas,
+            interfaz: preparado.interfaz,
         };
         if let Err(error) = guardar(&dir, &diario) {
             // Aún no hay copias ni se ha tocado el `WTF`.
@@ -137,7 +145,11 @@ impl Operaciones {
         let hecho = ejecutar(&dir, diario, &juego_en_marcha, |diario| {
             aplicar(diario, &fuentes)?;
             // Al final y sin copia (#73): un addon se quita solo si sigue intacto; lo demás se queda.
-            let quedan = carpetas::quitar(&diario.destino.raiz_version, id, &diario.carpetas);
+            let raiz = &diario.destino.raiz_version;
+            let mut quedan = carpetas::quitar(raiz, id, &diario.carpetas);
+            if let Some(interfaz) = &diario.interfaz {
+                quedan.extend(interfaz::quitar(raiz, id, interfaz));
+            }
             if !quedan.is_empty() {
                 log::warn!("deshacer {id}: se quedan {}", quedan.join("; "));
             }
@@ -178,7 +190,7 @@ impl Operaciones {
         id: &str,
         original: &Diario,
     ) -> Result<Option<String>, ErrorNucleo> {
-        let rutas: HashSet<String> = rutas_de(original).map(str::to_lowercase).collect();
+        let rutas: HashSet<String> = rutas_de(original).collect();
         let anadio_disenos = original
             .cambios
             .iter()
@@ -192,7 +204,7 @@ impl Operaciones {
                     && d.estado == Estado::Completa
                     && d.tipo != Tipo::Deshacer
                     && clave_de_ruta(&d.destino.raiz_version) == raiz
-                    && (rutas_de(d).any(|ruta| rutas.contains(&ruta.to_lowercase()))
+                    && (rutas_de(d).any(|ruta| rutas.contains(&ruta))
                         || (anadio_disenos
                             && usa_disenos_de_la_cuenta(d, &original.destino.cuenta)))
             })
@@ -200,13 +212,16 @@ impl Operaciones {
     }
 }
 
-/// Las rutas que tocó una operación: sus ficheros y las carpetas de addons que instaló.
-fn rutas_de(diario: &Diario) -> impl Iterator<Item = &str> {
+/// Las rutas que tocó una operación: sus ficheros, las carpetas de addons que instaló y lo que añadió en `Interface`.
+/// En minúsculas, para compararlas como Windows.
+fn rutas_de(diario: &Diario) -> impl Iterator<Item = String> {
+    let de_interfaz = diario.interfaz.iter().flat_map(|i| &i.ficheros);
     diario
         .cambios
         .iter()
-        .map(|c| c.ruta.as_str())
-        .chain(diario.carpetas.iter().map(|c| c.ruta.as_str()))
+        .map(|c| c.ruta.to_lowercase())
+        .chain(diario.carpetas.iter().map(|c| c.ruta.to_lowercase()))
+        .chain(de_interfaz.map(|f| format!("{CARPETA_INTERFACE}/{}", f.ruta).to_lowercase()))
 }
 
 /// Si la ruta (relativa, con `/`) es de un fichero con ese nombre.
@@ -281,8 +296,15 @@ fn construir(
     let mut fuentes = Vec::new();
     let mut copias = 0;
     let carpetas = original.carpetas.clone();
-    let addons_cambiados =
-        carpetas::cambiados(&original.destino.raiz_version, &original.id, &carpetas);
+    let interfaz = original.interfaz.clone();
+    let raiz = &original.destino.raiz_version;
+    let mut addons_cambiados = carpetas::cambiados(raiz, &original.id, &carpetas);
+    let mut de_interfaz_intactos = 0;
+    if let Some(interfaz) = &interfaz {
+        let cambiados = interfaz::cambiados(raiz, interfaz);
+        de_interfaz_intactos = interfaz.ficheros.len().saturating_sub(cambiados.len());
+        addons_cambiados.extend(cambiados);
+    }
     for cambio in &original.cambios {
         actuales.remove(&cambio.ruta.to_lowercase());
         let actual = contenido(&en_disco(&original, cambio)?)?;
@@ -347,6 +369,8 @@ fn construir(
         cambios,
         fuentes,
         carpetas,
+        interfaz,
+        de_interfaz_intactos,
         addons_cambiados,
     })
 }

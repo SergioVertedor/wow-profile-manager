@@ -48,6 +48,8 @@ function addon(carpeta: string, titulo: string, version: string, svCuenta: strin
     enlace: null,
     dependencias: [],
     dependenciasOpcionales: [],
+    desactivadoPorDefecto: false,
+    tiposDeJuego: [],
     svCuenta,
     svPersonaje: [],
   };
@@ -165,6 +167,7 @@ export const PROPUESTA: PropuestaExportacion = {
   apartadas: [],
   noExportables: [],
   carpetasNoExportables: [],
+  interfazNoExportable: null,
   juegoAbierto: false,
 };
 
@@ -264,6 +267,7 @@ export const VISTA_PREVIA: VistaPrevia = {
         personaje: "Brannoc",
         conflictos: [],
         conflictosPerfil: [],
+        interfaz: null,
         noAplicables: [],
         addons: [],
         ficheros: [

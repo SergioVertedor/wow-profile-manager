@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 /** Lo que propone el núcleo al abrir «Exportar»: sin piezas, la vista dice que no hay nada. */
-const PROPUESTA = { piezas: [], apartadas: [], noExportables: [], carpetasNoExportables: [], juegoAbierto: false };
+const PROPUESTA = { piezas: [], apartadas: [], noExportables: [], carpetasNoExportables: [], interfazNoExportable: null, juegoAbierto: false };
 
 function pintar(idioma: Idioma, respuesta: () => unknown) {
   mockIPC((comando) => {
@@ -39,7 +39,7 @@ function pj(carpetaReino: string, carpetaPersonaje: string, texto: string | null
 }
 
 function addon(carpeta: string, titulo: string | null, version: string | null): Addon {
-  return { carpeta, toc: `${carpeta}.toc`, titulo, version, enlace: null, dependencias: [], dependenciasOpcionales: [], svCuenta: [], svPersonaje: [] };
+  return { carpeta, toc: `${carpeta}.toc`, titulo, version, enlace: null, dependencias: [], dependenciasOpcionales: [], desactivadoPorDefecto: false, tiposDeJuego: [], svCuenta: [], svPersonaje: [] };
 }
 
 const FOREVER: VersionJuego = {
