@@ -48,6 +48,8 @@ function addon(carpeta: string, titulo: string, version: string, svCuenta: strin
     enlace: null,
     dependencias: [],
     dependenciasOpcionales: [],
+    desactivadoPorDefecto: false,
+    tiposDeJuego: [],
     svCuenta,
     svPersonaje: [],
   };

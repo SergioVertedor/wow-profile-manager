@@ -124,6 +124,10 @@ export interface Addon {
   dependencias: string[];
   /** `OptionalDeps` del `.toc`. */
   dependenciasOpcionales: string[];
+  /** `DefaultState: disabled` del `.toc`. */
+  desactivadoPorDefecto: boolean;
+  /** `AllowLoadGameType` del `.toc`; vacío si no se limita a ningún tipo de juego. */
+  tiposDeJuego: string[];
   svCuenta: string[];
   svPersonaje: string[];
 }
