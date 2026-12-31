@@ -7,7 +7,7 @@ use crate::addons::Addon;
 use crate::claves_personaje::claves_de_personaje;
 use crate::config_addons::{self, ConfigAddons, NoExportable, Pista, Regla, id_unico};
 use crate::descubrimiento::{CARPETA_SAVED_VARIABLES as CARPETA_SV, nombres_de_carpetas};
-use crate::deteccion::{self, PersonajeUbicado};
+use crate::deteccion::{self, PersonajeUbicado, Producto};
 use crate::error::ErrorNucleo;
 use crate::modo_edicion;
 use crate::operaciones::{ahora_rfc3339, segmento_literal};
@@ -133,7 +133,7 @@ pub fn paquete(personaje: &PersonajeUbicado, pedido: &Pedido) -> Result<Paquete,
         build,
         interfaz,
     };
-    let addons = addons_del_paquete(&elegidas, &carpetas, &addons.addons);
+    let addons = addons_del_paquete(&elegidas, &carpetas, &addons.addons, personaje.producto);
     Paquete::nuevo(perfil, origen, addons, elegidas)?.con_carpetas(carpetas)
 }
 
@@ -216,11 +216,12 @@ pub fn con_extension(ruta: PathBuf) -> PathBuf {
 fn disponible(personaje: &PersonajeUbicado, addons: &[Addon]) -> Result<Disponible, ErrorNucleo> {
     let (ficheros, apartadas) = piezas(personaje, addons)?;
     let config = config_addons::de_personaje(personaje, addons, &claves_de_cuenta(personaje)?);
-    let en_uso = addons_en_uso(
+    let mut en_uso = addons_en_uso(
         ficheros
             .iter()
             .chain(config.piezas.iter().map(|p| &p.pieza)),
     );
+    en_uso.extend(cargados_sin_linea(&ficheros, addons, personaje.producto));
     let desactivados = addons_con_valor(&ficheros, DESACTIVADO);
     let marcadas = con_dependencias(&en_uso, &desactivados, addons);
     let carpetas = carpetas_instaladas(personaje, addons, &marcadas);
@@ -434,14 +435,21 @@ fn elegir(
     Ok((elegidas, perfil))
 }
 
-/// Los addons instalados que el `AddOns.txt` del paquete deja activados (sin los del cliente), los de las piezas
+/// Los addons instalados que cargan con el `AddOns.txt` del paquete, si viaja (sin los del cliente), los de las piezas
 /// `config-addon` y los que viajan con su carpeta: quien importa ve qué le falta y dónde conseguirlo.
 fn addons_del_paquete(
     piezas: &[Pieza],
     carpetas: &[CarpetaAddon],
     addons: &[Addon],
+    producto: Producto,
 ) -> Vec<AddonPaquete> {
     let mut activos = addons_en_uso(piezas);
+    if piezas
+        .iter()
+        .any(|p| p.categoria == Categoria::AddonsActivos)
+    {
+        activos.extend(cargados_sin_linea(piezas, addons, producto));
+    }
     activos.extend(carpetas.iter().map(|c| c.carpeta.to_lowercase()));
     addons
         .iter()
@@ -471,6 +479,50 @@ fn addons_en_uso<'a>(piezas: impl IntoIterator<Item = &'a Pieza>) -> HashSet<Str
             .map(|d| d.addon.to_lowercase()),
     );
     activos
+}
+
+/// Las carpetas (en minúsculas) de los addons instalados que el `AddOns.txt` de `piezas` no menciona y el juego carga
+/// igualmente [V, #135]: el fichero solo lista lo que había la última vez que se guardó. Si no hay `AddOns.txt`, ninguno
+/// tiene línea.
+fn cargados_sin_linea(piezas: &[Pieza], addons: &[Addon], producto: Producto) -> HashSet<String> {
+    let activados = addons_con_valor(piezas, ACTIVADO);
+    let desactivados = addons_con_valor(piezas, DESACTIVADO);
+    let mut no_cargan: HashSet<String> = desactivados.clone();
+    no_cargan.extend(
+        addons
+            .iter()
+            .filter(|a| !a.admite_juego(producto) || a.datos.desactivado_por_defecto)
+            .map(|a| a.carpeta.to_lowercase())
+            .filter(|carpeta| !activados.contains(carpeta)),
+    );
+    arrastrar_dependientes(&mut no_cargan, addons);
+    addons
+        .iter()
+        .map(|a| a.carpeta.to_lowercase())
+        .filter(|carpeta| !activados.contains(carpeta) && !no_cargan.contains(carpeta))
+        .collect()
+}
+
+/// Añade a `no_cargan` los addons que necesitan uno de ellos, también indirectamente: un addon no carga si no carga una
+/// dependencia obligatoria.
+fn arrastrar_dependientes(no_cargan: &mut HashSet<String>, addons: &[Addon]) {
+    loop {
+        let arrastrados: Vec<String> = addons
+            .iter()
+            .filter(|a| {
+                a.datos
+                    .dependencias
+                    .iter()
+                    .any(|d| no_cargan.contains(&d.to_lowercase()))
+            })
+            .map(|a| a.carpeta.to_lowercase())
+            .filter(|carpeta| !no_cargan.contains(carpeta))
+            .collect();
+        if arrastrados.is_empty() {
+            break;
+        }
+        no_cargan.extend(arrastrados);
+    }
 }
 
 /// Las carpetas (en minúsculas) que un `AddOns.txt` de `piezas` deja con `valor` (`enabled` o `disabled`).
@@ -579,7 +631,6 @@ fn contiene(bytes: &[u8], buscado: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::deteccion::Producto;
     use crate::piezas::Motivo;
     use crate::toc::Toc;
     use std::fs::{create_dir_all, write};
@@ -816,7 +867,12 @@ mod tests {
             quitadas: Vec::new(),
             addon: None,
         };
-        let addons = addons_del_paquete(&[lista], &[], &[addon("Dominos"), addon("Details")]);
+        let addons = addons_del_paquete(
+            &[lista],
+            &[],
+            &[addon("Dominos"), addon("Details")],
+            Producto::Forever,
+        );
         assert_eq!(addons.len(), 1);
         assert_eq!(
             (addons[0].id.as_str(), addons[0].titulo.as_str()),
@@ -930,6 +986,103 @@ mod tests {
         assert!(con_dependencias(&en_uso, &HashSet::new(), &addons).contains("dominos"));
     }
 
+    /// Un `AddOns.txt` como pieza, para mirar solo la regla de los addons sin línea.
+    fn lista_de_addons(texto: &str) -> Pieza {
+        Pieza {
+            categoria: Categoria::AddonsActivos,
+            ..crate::paquetes::tests::pieza("addons-activos", texto.as_bytes())
+        }
+    }
+
+    fn ordenadas(carpetas: HashSet<String>) -> Vec<String> {
+        let mut carpetas: Vec<_> = carpetas.into_iter().collect();
+        carpetas.sort();
+        carpetas
+    }
+
+    #[test]
+    fn un_addon_sin_linea_carga_salvo_que_su_toc_lo_impida() {
+        let mut apagado = addon("Apagado");
+        apagado.datos.desactivado_por_defecto = true;
+        let mut de_retail = addon("DeRetail");
+        de_retail.datos.tipos_de_juego = vec!["standard".into()];
+        let mut de_ambos = addon("DeAmbos");
+        de_ambos.datos.tipos_de_juego = vec!["standard".into(), "Camelot".into()];
+        let addons = [
+            addon("ConLinea"),
+            addon("Desactivado"),
+            addon("Nuevo"),
+            apagado,
+            de_retail,
+            de_ambos,
+        ];
+        let lista = [lista_de_addons(
+            "conlinea: enabled\r\nDesactivado: disabled\r\n",
+        )];
+
+        assert_eq!(
+            ordenadas(cargados_sin_linea(&lista, &addons, Producto::Forever)),
+            ["deambos", "nuevo"]
+        );
+        // Una línea `enabled` manda sobre el `.toc`: lo que depende de `Apagado` carga.
+        let activado = [lista_de_addons("Apagado: enabled\r\n")];
+        let mut apagado = addon("Apagado");
+        apagado.datos.desactivado_por_defecto = true;
+        let con_modulo = [apagado, addon_con_dependencias("Modulo", &["Apagado"], &[])];
+        assert_eq!(
+            ordenadas(cargados_sin_linea(
+                &activado,
+                &con_modulo,
+                Producto::Forever
+            )),
+            ["modulo"]
+        );
+        assert!(cargados_sin_linea(&[], &con_modulo, Producto::Forever).is_empty());
+        // Sin `AddOns.txt` nadie tiene línea.
+        assert_eq!(
+            ordenadas(cargados_sin_linea(&[], &addons, Producto::Retail)),
+            ["conlinea", "deambos", "deretail", "desactivado", "nuevo"]
+        );
+    }
+
+    #[test]
+    fn un_addon_sin_linea_no_carga_si_no_carga_una_dependencia_obligatoria() {
+        let addons = [
+            addon("Base"),
+            addon_con_dependencias("Modulo", &["base"], &[]),
+            addon_con_dependencias("SubModulo", &["Modulo"], &[]),
+            addon_con_dependencias("Opcional", &[], &["Base"]),
+        ];
+        let lista = [lista_de_addons("Base: disabled\r\n")];
+
+        assert_eq!(
+            ordenadas(cargados_sin_linea(&lista, &addons, Producto::Forever)),
+            ["opcional"]
+        );
+    }
+
+    #[test]
+    fn un_addon_sin_linea_sale_marcado_y_el_paquete_lo_nombra_si_viaja_la_lista() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pj = personaje(tmp.path());
+        instalar(&pj, "Dominos");
+        instalar(&pj, "Nuevo");
+        write(pj.carpeta().join("AddOns.txt"), "Dominos: enabled\r\n").unwrap();
+        let addons = [addon("Dominos"), addon("Nuevo")];
+
+        let disponible = disponible(&pj, &addons).unwrap();
+
+        assert!(disponible.carpetas.iter().all(|c| c.marcada));
+        let nombrados = |piezas: &[Pieza]| {
+            addons_del_paquete(piezas, &[], &addons, Producto::Forever)
+                .into_iter()
+                .map(|a| a.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(nombrados(&disponible.ficheros), ["Dominos", "Nuevo"]);
+        assert!(nombrados(&[]).is_empty());
+    }
+
     #[test]
     fn una_dependencia_desactivada_por_el_personaje_no_se_marca() {
         let addons = [
@@ -959,7 +1112,7 @@ mod tests {
         }
         write(
             pj.carpeta().join("AddOns.txt"),
-            "Dominos: enabled\r\nDetails: disabled\r\nRoto: enabled\r\n",
+            "Dominos: enabled\r\nDetails: disabled\r\nRoto: enabled\r\nRotoSinUso: disabled\r\n",
         )
         .unwrap();
         let addons = [

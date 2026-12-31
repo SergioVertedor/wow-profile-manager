@@ -204,6 +204,10 @@ A folder in `Interface/AddOns/` with its `.toc`.
 - A `SavedVariables` is AceDB if its table has `profileKeys` and `profiles` [I]. This is decided from the data, not
   from the library the addon ships.
 - Addons listed in `AddOns.txt` but not installed are ignored on export [V].
+- Installed addons that `AddOns.txt` does not list are loaded by the game [V: they write their `SavedVariables` in
+  sessions later than the file]. The app counts them as enabled, also when there is no `AddOns.txt`, except those with
+  `DefaultState: disabled` [I], those whose `AllowLoadGameType` only names the other game (`standard` or `mainline` in
+  Forever [V for `standard`], `camelot` in Retail [I]) and those with a required dependency that does not load [I].
 
 ## What travels
 

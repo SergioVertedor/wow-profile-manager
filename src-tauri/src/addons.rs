@@ -29,6 +29,26 @@ pub struct Addon {
     pub datos: Toc,
 }
 
+/// Los tipos de `AllowLoadGameType` del otro juego. En Forever, un addon `standard` no se carga [V]; el resto es [I].
+const TIPOS_DE_RETAIL: [&str; 2] = ["standard", "mainline"];
+const TIPOS_DE_FOREVER: [&str; 1] = ["camelot"];
+
+impl Addon {
+    /// Si el juego lo carga según `AllowLoadGameType`. Solo dice que no cuando todos sus tipos son del otro juego: un
+    /// tipo que no se conoce no lo descarta.
+    pub fn admite_juego(&self, producto: Producto) -> bool {
+        let ajenos: &[&str] = match producto {
+            Producto::Forever => &TIPOS_DE_RETAIL,
+            Producto::Retail => &TIPOS_DE_FOREVER,
+        };
+        let tipos = &self.datos.tipos_de_juego;
+        tipos.is_empty()
+            || tipos
+                .iter()
+                .any(|t| !ajenos.iter().any(|a| t.eq_ignore_ascii_case(a)))
+    }
+}
+
 /// Descubre los addons de `carpeta_addons` (`<versión>/Interface/AddOns`). Si no existe, no hay addons.
 pub fn descubrir_addons(carpeta_addons: &Path, producto: Producto) -> Result<Addons, ErrorNucleo> {
     let mut addons = Vec::new();
@@ -99,6 +119,30 @@ mod tests {
         create_dir_all(&ruta).unwrap();
         for (nombre, texto) in tocs {
             write(ruta.join(nombre), texto).unwrap();
+        }
+    }
+
+    #[test]
+    fn solo_se_descarta_un_addon_si_todos_sus_tipos_son_del_otro_juego() {
+        let admite = |tipos: &str, producto| {
+            let texto = format!("## AllowLoadGameType: {tipos}");
+            Addon {
+                carpeta: "A".into(),
+                toc: "A.toc".into(),
+                datos: toc::leer(&texto),
+            }
+            .admite_juego(producto)
+        };
+        for (tipos, forever, retail) in [
+            ("", true, true),
+            ("standard", false, true),
+            ("Mainline", false, true),
+            ("camelot", true, false),
+            ("standard, camelot", true, true),
+            ("desconocido", true, true),
+        ] {
+            assert_eq!(admite(tipos, Producto::Forever), forever, "{tipos}");
+            assert_eq!(admite(tipos, Producto::Retail), retail, "{tipos}");
         }
     }
 

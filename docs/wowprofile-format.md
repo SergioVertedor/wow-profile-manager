@@ -49,7 +49,7 @@ datos/<id>           ← one piece per manifest entry, bytes as is
 | `origen.build` | yes | client version, e.g. `1.60.1.70938` |
 | `origen.interfaz` | yes | interface number, e.g. `16001` |
 | `origen.clase` | no | character class (`DRUID`…), only if it could be determined; used to warn, never to block. The app does not write it yet: it cannot be read reliably from the files |
-| `addons[]` | yes | addons the package mentions: those of its `config-addon` pieces and the installed ones its `AddOns.txt` leaves enabled (may be empty) |
+| `addons[]` | yes | addons the package mentions: those of its `config-addon` pieces, those with an addon piece and, if `AddOns.txt` travels, the installed ones that load with it (may be empty) |
 | `entradas[]` | yes | one per piece in `datos/` |
 
 ### `addons[]`
@@ -202,7 +202,8 @@ export and on import.
 
 - **What travels.** On export, the app offers the folders of every installed addon that can be packed, with the
   warning. The ones the
-  character uses start checked (those its `AddOns.txt` enables and those with configuration in the package), and so do
+  character uses start checked (those its `AddOns.txt` enables, those it does not list but the game loads anyway
+  ([`data-model.md`](data-model.md)) and those with configuration in the package), and so do
   their installed dependencies, required or optional, also the indirect ones, except those the character's
   `AddOns.txt` disables. The rest start unchecked.
 - **The piece.** A ZIP (`deflate`) with the folder's files and paths relative to it, separated by `/`. It goes inside
