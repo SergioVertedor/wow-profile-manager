@@ -256,6 +256,7 @@ function Formulario({
             carpetasAddons: (
               <CarpetasSimple carpetas={carpetas} marcadas={marcadas} marcar={marcar} desmarcar={desmarcar} />
             ),
+            ficherosInterfaz: <p className={css.nota}>{t("exportar.interfaz.explicacion")}</p>,
           }}
         />
       )}
@@ -302,6 +303,15 @@ function Formulario({
       <p id={idPiezas} className={css.nota}>
         {t("exportar.barras")}
       </p>
+      {propuesta.interfazNoExportable !== null && (
+        <p className={estiloDialogo.aviso}>
+          <TriangleAlert aria-hidden size={16} strokeWidth={1.75} />
+          {t("exportar.interfaz.noExportable")}{" "}
+          {t(`exportar.carpetas.motivo.${propuesta.interfazNoExportable.codigo}`, {
+            detalle: propuesta.interfazNoExportable.detalle,
+          })}
+        </p>
+      )}
       {propuesta.apartadas.length > 0 && (
         <p className={estiloDialogo.aviso}>
           <TriangleAlert aria-hidden size={16} strokeWidth={1.75} />

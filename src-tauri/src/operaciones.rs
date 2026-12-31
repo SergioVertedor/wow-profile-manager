@@ -10,13 +10,16 @@ mod carpetas;
 mod deshacer;
 mod historial;
 mod importar;
+mod interfaz;
 
+pub(crate) use carpetas::PREFIJO_TEMPORAL;
 #[cfg(test)]
 pub(crate) use carpetas::SUFIJO_APARTADA;
 pub use carpetas::{InstalarCarpeta, Recorrer, Visita};
 pub use deshacer::PlanDeshacer;
 pub use historial::Historial;
-pub use importar::{AccionImportar, Escritura, PaqueteImportado};
+pub use importar::{AccionImportar, Escritura, Instalaciones, PaqueteImportado};
+pub use interfaz::InstalarInterfaz;
 
 use crate::deteccion::{CARPETA_ACCOUNT, CARPETA_WTF, PersonajeUbicado};
 use crate::disco::{es_enlace, subcarpetas};
@@ -172,6 +175,9 @@ struct Diario {
     /// Solo en `importacion` y en el `deshacer` de una: las carpetas de addons que instaló (#73).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     carpetas: Vec<carpetas::CarpetaInstalada>,
+    /// Como `carpetas`: los ficheros que añadió en `Interface`, fuera de `AddOns` (#137).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    interfaz: Option<interfaz::InterfazInstalada>,
 }
 
 impl Diario {
@@ -597,6 +603,7 @@ fn preparar(
         destino: destino_de(personaje),
         cambios,
         carpetas: Vec::new(),
+        interfaz: None,
     })
 }
 
@@ -666,6 +673,13 @@ fn restaurar(dir: &Path, diario: &mut Diario, motivo: String) -> bool {
             &diario.id,
             &diario.carpetas,
         ));
+        if let Some(interfaz) = &diario.interfaz {
+            faltan.extend(interfaz::quitar(
+                &diario.destino.raiz_version,
+                &diario.id,
+                interfaz,
+            ));
+        }
     }
     if faltan.is_empty() {
         diario.terminar(Estado::FallidaRestaurada, Some(motivo));

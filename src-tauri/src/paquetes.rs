@@ -24,8 +24,12 @@ use zip::{CompressionMethod, ZipWriter};
 const NOMBRE_FORMATO: &str = "wowprofile";
 const VERSION_FORMATO: &str = "1.0";
 /// La de los paquetes que llevan addons: 1.2 quita los topes de tamaño de las piezas de addon (#126). Uno sin addons
-/// sigue siendo 1.0.
+/// ni ficheros de `Interface` sigue siendo 1.0.
 const VERSION_FORMATO_ADDONS: &str = "1.2";
+/// La de los paquetes que llevan ficheros de `Interface` fuera de `AddOns` (#137).
+const VERSION_FORMATO_INTERFAZ: &str = "1.3";
+/// El `destino` de la pieza de `Interface`.
+const DESTINO_INTERFAZ: &str = "interfaz";
 const MANIFIESTO: &str = "manifest.json";
 const CARPETA_DATOS: &str = "datos/";
 /// Entradas del paquete. Una cota contra manifiestos absurdos, no un tope de lo que viaja: cada addon es una entrada, y
@@ -58,6 +62,8 @@ pub enum Categoria {
     ConfigAddon,
     /// La carpeta de un addon, con su código (formato 1.1, #73).
     Addon,
+    /// Lo que hay en `Interface` fuera de `AddOns`: sonidos, texturas, fuentes… (formato 1.3, #137).
+    FicherosInterfaz,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +112,15 @@ pub struct CarpetaAddon {
     pub carpeta: String,
     pub origen: PathBuf,
     /// Lo que ocupa sin comprimir y sus ficheros: con ellos se acota lo que ocupará su ZIP, para el espacio en disco.
+    pub bytes: u64,
+    pub ficheros: usize,
+}
+
+/// La carpeta `Interface` sin `AddOns` que viaja en el paquete (#137). Como las de addons, se empaqueta al guardar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarpetaInterfaz {
+    pub id: String,
+    pub origen: PathBuf,
     pub bytes: u64,
     pub ficheros: usize,
 }
@@ -280,6 +295,7 @@ pub struct Paquete {
     pub manifiesto: Manifiesto,
     datos: Vec<Vec<u8>>,
     carpetas: Vec<CarpetaAddon>,
+    interfaz: Option<CarpetaInterfaz>,
 }
 
 impl Paquete {
@@ -309,6 +325,7 @@ impl Paquete {
             },
             datos,
             carpetas: Vec::new(),
+            interfaz: None,
         })
     }
 
@@ -338,15 +355,31 @@ impl Paquete {
         Ok(self)
     }
 
+    /// Añade los ficheros de `Interface`: el paquete pasa a ser 1.3. Va después de `con_carpetas`.
+    pub fn con_interfaz(mut self, interfaz: Option<CarpetaInterfaz>) -> Result<Self, ErrorNucleo> {
+        let Some(interfaz) = interfaz else {
+            return Ok(self);
+        };
+        if self.manifiesto.entradas.len() + self.carpetas.len() >= MAX_PIEZAS {
+            return Err(ErrorNucleo::PaqueteDemasiadoGrande {});
+        }
+        self.manifiesto.formato.version = VERSION_FORMATO_INTERFAZ;
+        self.interfaz = Some(interfaz);
+        Ok(self)
+    }
+
     /// Lo que puede ocupar el `.wowprofile`, por arriba: todo sin comprimir, más lo que `deflate` puede añadir a lo que
     /// no comprime (menos de un 1 %) y las cabeceras de cada entrada y de cada fichero de los addons (dos por fichero,
     /// con su nombre: menos de 1 KiB).
     fn bytes_maximos(&self) -> u64 {
         const CABECERAS_POR_FICHERO: u64 = 1024;
         let datos: u64 = self.datos.iter().map(|d| d.len() as u64).sum();
-        let carpetas: u64 = self.carpetas.iter().map(|c| c.bytes).sum();
-        let ficheros =
-            self.datos.len() + 1 + self.carpetas.iter().map(|c| c.ficheros + 1).sum::<usize>();
+        let de_carpetas = || {
+            let addons = self.carpetas.iter().map(|c| (c.bytes, c.ficheros));
+            addons.chain(self.interfaz.iter().map(|i| (i.bytes, i.ficheros)))
+        };
+        let carpetas: u64 = de_carpetas().map(|(bytes, _)| bytes).sum();
+        let ficheros = self.datos.len() + 1 + de_carpetas().map(|(_, n)| n + 1).sum::<usize>();
         let contenido = datos.saturating_add(carpetas);
         contenido
             .saturating_add(contenido / 100)
@@ -407,6 +440,19 @@ impl Paquete {
                 .entradas
                 .push(entrada_de_carpeta(carpeta, bytes, hash));
         }
+        if let Some(interfaz) = &self.interfaz {
+            zip.start_file(format!("{CARPETA_DATOS}{}", interfaz.id), tal_cual)
+                .map_err(|e| fallo(&e))?;
+            let (_, bytes, hash) =
+                addon_zip::empaquetar_interfaz(&interfaz.origen, EscrituraConHash::new(&mut zip))
+                    .map_err(|e| ErrorNucleo::InterfazNoEmpaquetada {
+                        detalle: e.to_string(),
+                    })?
+                    .terminar();
+            manifiesto
+                .entradas
+                .push(entrada_de_interfaz(interfaz, bytes, hash));
+        }
         let json = serde_json::to_vec_pretty(&manifiesto).map_err(|e| fallo(&e))?;
         anadir(&mut zip, MANIFIESTO.to_owned(), &json, comprimido).map_err(|e| fallo(&e))?;
         zip.finish().map_err(|e| fallo(&e))
@@ -426,12 +472,26 @@ fn anadir<W: Write + Seek>(
 
 fn entrada_de_carpeta(carpeta: &CarpetaAddon, bytes: u64, sha256: String) -> Entrada {
     Entrada {
-        id: carpeta.id.clone(),
         categoria: Categoria::Addon,
-        tipo: Tipo::Carpeta,
-        ambito: AmbitoEntrada::Instalacion,
         destino: format!("{PREFIJO_DESTINO_ADDONS}{}", carpeta.carpeta),
         addon: Some(carpeta.carpeta.clone()),
+        ..entrada_de_instalacion(carpeta.id.clone(), bytes, sha256)
+    }
+}
+
+fn entrada_de_interfaz(interfaz: &CarpetaInterfaz, bytes: u64, sha256: String) -> Entrada {
+    entrada_de_instalacion(interfaz.id.clone(), bytes, sha256)
+}
+
+/// Una carpeta de la instalación; por defecto, la de `Interface`.
+fn entrada_de_instalacion(id: String, bytes: u64, sha256: String) -> Entrada {
+    Entrada {
+        id,
+        categoria: Categoria::FicherosInterfaz,
+        tipo: Tipo::Carpeta,
+        ambito: AmbitoEntrada::Instalacion,
+        destino: DESTINO_INTERFAZ.to_owned(),
+        addon: None,
         sha256,
         bytes,
         marcadores: Vec::new(),

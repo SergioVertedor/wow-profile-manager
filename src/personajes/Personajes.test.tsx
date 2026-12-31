@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 /** Lo que propone el núcleo al abrir «Exportar»: sin piezas, la vista dice que no hay nada. */
-const PROPUESTA = { piezas: [], apartadas: [], noExportables: [], carpetasNoExportables: [], juegoAbierto: false };
+const PROPUESTA = { piezas: [], apartadas: [], noExportables: [], carpetasNoExportables: [], interfazNoExportable: null, juegoAbierto: false };
 
 function pintar(idioma: Idioma, respuesta: () => unknown) {
   mockIPC((comando) => {

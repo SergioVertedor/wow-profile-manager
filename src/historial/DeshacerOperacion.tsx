@@ -115,7 +115,7 @@ export default function DeshacerOperacion({ id, tipo, nombre, donde, alTerminar 
 
 /** Lo que vuelve y lo que se quita, o que no hay nada que escribir. */
 function resumenDelPlan(t: TFunction, plan: PlanDeshacer): string {
-  if (plan.vuelven + plan.sobran + plan.addons.length === 0) {
+  if (plan.vuelven + plan.sobran + plan.addons.length + plan.interfaz === 0) {
     return t("deshacer.nada");
   }
   const partes = plan.vuelven > 0 ? [t("deshacer.contenido", { count: plan.vuelven })] : [];
@@ -124,6 +124,9 @@ function resumenDelPlan(t: TFunction, plan: PlanDeshacer): string {
   }
   if (plan.addons.length > 0) {
     partes.push(t("deshacer.addons", { count: plan.addons.length }));
+  }
+  if (plan.interfaz > 0) {
+    partes.push(t("deshacer.interfaz", { count: plan.interfaz }));
   }
   return partes.join(" ");
 }

@@ -4,7 +4,8 @@
 use super::{Accion, Destino, FicheroPlan, Grupo, Plan, PlanPersonaje};
 use crate::error::ErrorNucleo;
 use crate::operaciones::{
-    AccionImportar, Escritura, InstalarCarpeta, Operaciones, PaqueteImportado, Recorrer, sha256,
+    AccionImportar, Escritura, Instalaciones, InstalarCarpeta, InstalarInterfaz, Operaciones,
+    PaqueteImportado, Recorrer, sha256,
 };
 use serde::Serialize;
 
@@ -22,7 +23,8 @@ pub struct ResultadoPersonaje {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "resultado", rename_all = "camelCase")]
 pub enum Resultado {
-    /// Se escribió todo: `operacion` es su id en el historial; `addons`, las carpetas instaladas.
+    /// Se escribió todo: `operacion` es su id en el historial; `ficheros` cuenta también los añadidos en `Interface`
+    /// y `addons`, las carpetas instaladas.
     Completa {
         operacion: String,
         ficheros: usize,
@@ -67,6 +69,11 @@ pub fn huella(plan: &Plan) -> String {
                 addon.version_instalada.as_deref().unwrap_or("-"),
                 addon.version_paquete.as_deref().unwrap_or("-")
             ));
+        }
+        if let Some(interfaz) = &personaje.interfaz {
+            for nuevo in &interfaz.nuevos {
+                texto.push_str(&format!("+{}\0{nuevo}\n", interfaz.entrada));
+            }
         }
         for conflicto in &personaje.conflictos {
             texto.push_str(&format!("?{}/{conflicto}\n", personaje.cuenta));
@@ -148,15 +155,24 @@ fn aplicar_uno(
             sustituir: a.sustituir,
         })
         .collect();
-    if escrituras.is_empty() && carpetas.is_empty() {
+    let interfaz = plan
+        .interfaz
+        .as_ref()
+        .filter(|i| !i.nuevos.is_empty())
+        .map(|i| InstalarInterfaz {
+            entrada: i.entrada.clone(),
+            ficheros: i.nuevos.clone(),
+        });
+    if escrituras.is_empty() && carpetas.is_empty() && interfaz.is_none() {
         return Resultado::SinCambios;
     }
-    let (ficheros, addons) = (escrituras.len(), carpetas.len());
+    let en_interfaz = interfaz.as_ref().map_or(0, |i| i.ficheros.len());
+    let (ficheros, addons) = (escrituras.len() + en_interfaz, carpetas.len());
     match operaciones.importar(
         &destino.personaje,
         paquete.clone(),
         escrituras,
-        carpetas,
+        Instalaciones { carpetas, interfaz },
         recorrer,
         juego_en_marcha,
     ) {
@@ -188,5 +204,7 @@ fn escritura(fichero: &FicheroPlan) -> Escritura {
 mod tests;
 #[cfg(test)]
 mod tests_carpetas;
+#[cfg(test)]
+mod tests_interfaz;
 #[cfg(test)]
 mod tests_modo_edicion;

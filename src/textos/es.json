@@ -94,6 +94,7 @@
     "seleccionVacia": "Marca al menos una cosa que exportar.",
     "paqueteDemasiadoGrande": "Es demasiado grande para un .wowprofile: demasiadas piezas o demasiada configuración (las carpetas de addons no tienen límite).",
     "addonNoEmpaquetado": "La carpeta del addon {{addon}} no se pudo empaquetar: puede haber cambiado desde que se abrió el diálogo.",
+    "interfazNoEmpaquetada": "Los sonidos, texturas y otros ficheros de Interface no se pudieron empaquetar: pueden haber cambiado desde que se abrió el diálogo.",
     "paqueteInvalido": "El fichero no es un perfil válido: {{motivo}}",
     "versionPaquete": "Este perfil es de una versión más nueva del formato ({{version}}). Actualiza la app para importarlo.",
     "paqueteNoAbierto": "El perfil ya no está abierto. Vuelve a abrirlo.",
@@ -218,7 +219,9 @@
     "deCuenta": "Estos son de la cuenta: cambian para todos sus personajes:",
     "addons_one": "Se quita {{count}} addon que se instaló.",
     "addons_other": "Se quitan {{count}} addons que se instalaron.",
-    "addonsCambiados": "Estos ficheros de esos addons cambiaron o se añadieron después: se quedan."
+    "interfaz_one": "Se quita {{count}} fichero que se añadió en Interface.",
+    "interfaz_other": "Se quitan {{count}} ficheros que se añadieron en Interface.",
+    "addonsCambiados": "Estos ficheros instalados cambiaron o se añadieron después: se quedan."
   },
   "borrar": {
     "titulo": "¿Borrar la operación {{id}}?",
@@ -242,7 +245,8 @@
       "modoEdicion": "Modo Edición",
       "addonsActivos": "Addons activos",
       "configAddons": "Configuración de addons",
-      "carpetasAddons": "Addons (código)"
+      "carpetasAddons": "Addons (código)",
+      "ficherosInterfaz": "Sonidos, texturas y otros ficheros de Interface"
     }
   },
   "exportar": {
@@ -264,7 +268,8 @@
       "marcos-banda": "Marcos de banda",
       "addons-activos": "Addons activos",
       "config-addon": "Configuración de addons",
-      "addon": "Addon"
+      "addon": "Addon",
+      "ficheros-interfaz": "Sonidos, texturas y otros ficheros de Interface"
     },
     "nada": "Este personaje no tiene nada que exportar todavía.",
     "barras": "El contenido de los botones de las barras de acción no viaja: lo guarda el servidor. Sí viajan las teclas, las macros y la lista de addons activos.",
@@ -315,6 +320,10 @@
         "cuenta": "de la cuenta",
         "personaje": "del personaje"
       }
+    },
+    "interfaz": {
+      "explicacion": "Todo lo que hay en la carpeta Interface fuera de AddOns.",
+      "noExportable": "Los sonidos, texturas y otros ficheros de Interface no se pueden llevar:"
     },
     "carpetas": {
       "titulo": "Addons",
@@ -396,7 +405,8 @@
       "conflictos": "Sin decidir",
       "incompatibles": "No se importan",
       "noAplicables": "No se aplican en este personaje",
-      "addons": "Addons"
+      "addons": "Addons",
+      "interfaz": "Sonidos, texturas y otros ficheros de Interface"
     },
     "sinDecidir": "{{entrada}}: decide si se aplica en esta cuenta.",
     "nadaQueImportar": "Nada que importar en este personaje.",
@@ -410,7 +420,8 @@
     },
     "otrasCategorias": {
       "config-addon": "Configuración de addons",
-      "addon": "Carpeta de addon"
+      "addon": "Carpeta de addon",
+      "ficheros-interfaz": "Sonidos, texturas y otros ficheros de Interface"
     },
     "aplicarImportacion": "Aplicar…",
     "noSePuedeAplicar": {
@@ -490,6 +501,10 @@
       "perfilDe": "Perfil de {{nombre}}",
       "diseno": "Diseño «{{nombre}}» del Modo Edición",
       "disenoActivo": "Pasa a usar el diseño «{{nombre}}»"
+    },
+    "interfaz": {
+      "explicacion": "Se añaden los que no tienes. Los que ya tienes no se tocan.",
+      "seAnade": "— se añade"
     },
     "carpetas": {
       "titulo": "Addons",

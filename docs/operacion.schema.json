@@ -132,6 +132,32 @@
       "items": {
         "$ref": "#/$defs/carpeta"
       }
+    },
+    "interfaz": {
+      "description": "Only in importacion and in the deshacer of one: the files it added in Interface, outside AddOns, and the folders it had to create for them (#137). No copy: only files that did not exist are added.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entrada",
+        "ficheros",
+        "carpetas"
+      ],
+      "properties": {
+        "entrada": {
+          "$ref": "#/$defs/carpeta/properties/entrada"
+        },
+        "ficheros": {
+          "description": "Relative to Interface; never inside AddOns.",
+          "$ref": "#/$defs/carpeta/properties/ficheros"
+        },
+        "carpetas": {
+          "description": "Relative to Interface, with /, from the outermost in.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/carpeta/properties/ficheros/items/properties/ruta"
+          }
+        }
+      }
     }
   },
   "allOf": [

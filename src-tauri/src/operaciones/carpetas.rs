@@ -19,7 +19,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// La temporal no tiene un `.toc` con su nombre: el juego no la carga (`addons.rs`, `nombres_de_toc`).
-const PREFIJO_TEMPORAL: &str = ".wowprofile-";
+pub(crate) const PREFIJO_TEMPORAL: &str = ".wowprofile-";
 /// Lo que lleva detrás la carpeta que se aparta al sustituir.
 pub(crate) const SUFIJO_APARTADA: &str = "-anterior";
 
@@ -275,6 +275,16 @@ fn quitar_de(base: &Path, ficheros: &[FicheroInstalado], propia: bool) -> Vec<St
     if !base.exists() || es_enlace(base) {
         return Vec::new();
     }
+    let (quedan, quitados) = quitar_ficheros(base, ficheros);
+    if propia || quitados > 0 {
+        super::quitar_carpetas_vacias(base);
+    }
+    quedan
+}
+
+/// Quita de `base` los ficheros que siguen como se instalaron, sin tocar las carpetas. Devuelve los que se quedan y
+/// cuántos se quitaron.
+pub(super) fn quitar_ficheros(base: &Path, ficheros: &[FicheroInstalado]) -> (Vec<String>, usize) {
     let mut quedan = Vec::new();
     let mut quitados = 0;
     for fichero in ficheros {
@@ -292,10 +302,7 @@ fn quitar_de(base: &Path, ficheros: &[FicheroInstalado], propia: bool) -> Vec<St
             _ => quedan.push(ruta.display().to_string()),
         }
     }
-    if propia || quitados > 0 {
-        super::quitar_carpetas_vacias(base);
-    }
-    quedan
+    (quedan, quitados)
 }
 
 /// `Interface/AddOns` de la versión, comprobando que ningún tramo es un enlace o una unión.
@@ -326,7 +333,7 @@ fn en_disco(raiz: &Path, ruta: &str) -> Result<PathBuf, ErrorNucleo> {
 }
 
 /// Un fichero de la lista, dentro de `base`, si su ruta relativa es segura (como en el ZIP del addon).
-fn ruta_de_fichero(base: &Path, relativa: &str) -> Option<PathBuf> {
+pub(super) fn ruta_de_fichero(base: &Path, relativa: &str) -> Option<PathBuf> {
     ruta_relativa_valida(relativa).then(|| {
         let mut ruta = base.to_path_buf();
         ruta.extend(relativa.split('/'));
@@ -335,7 +342,7 @@ fn ruta_de_fichero(base: &Path, relativa: &str) -> Option<PathBuf> {
 }
 
 /// Ningún tramo de `ruta` por debajo de `base` es un enlace o una unión: seguirlo leería o borraría fuera del addon.
-fn sin_enlaces(base: &Path, ruta: &Path) -> bool {
+pub(super) fn sin_enlaces(base: &Path, ruta: &Path) -> bool {
     let Ok(relativa) = ruta.strip_prefix(base) else {
         return false;
     };
@@ -374,13 +381,13 @@ fn existe_sin_mayusculas(addons: &Path, nombre: &str) -> Result<bool, ErrorNucle
     Ok(false)
 }
 
-fn sha256_de_fichero(ruta: &Path) -> std::io::Result<String> {
+pub(super) fn sha256_de_fichero(ruta: &Path) -> std::io::Result<String> {
     std::fs::File::open(ruta).and_then(|f| sha256_de(std::io::BufReader::new(f)))
 }
 
 /// Escribe un fichero que no puede existir todavía (`create_new`), con sus carpetas, copiando `contenido` por partes.
 /// Lo escrito tiene que tener el hash del diario: si no, se borra y el plan caducó.
-fn escribir_nuevo(
+pub(super) fn escribir_nuevo(
     base: &Path,
     esperado: &FicheroInstalado,
     contenido: &mut dyn Read,

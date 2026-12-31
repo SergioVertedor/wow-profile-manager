@@ -85,13 +85,14 @@
         "categoria": {
           "enum": [
             "macros", "teclas", "teclas-clic", "opciones", "chat", "ventanas",
-            "modo-edicion", "addons-activos", "config-addon", "marcos-banda", "addon"
+            "modo-edicion", "addons-activos", "config-addon", "marcos-banda", "addon",
+            "ficheros-interfaz"
           ]
         },
         "tipo": { "enum": ["fichero", "fichero-filtrado", "perfil-acedb", "adaptador", "carpeta"] },
         "ambito": { "enum": ["personaje", "cuenta", "instalacion"] },
         "destino": {
-          "description": "Logical path relative to the target character, to its account or, for an addon piece, to Interface/AddOns. Never a disk path.",
+          "description": "Logical path relative to the target character, to its account or, for an addon piece, to Interface/AddOns; interfaz for the one with the rest of Interface. Never a disk path.",
           "type": "string"
         },
         "addon": { "$ref": "#/$defs/idAddon" },
@@ -141,13 +142,34 @@
             }
           },
           "else": {
-            "properties": {
-              "tipo": { "not": { "const": "carpeta" } },
-              "ambito": { "enum": ["personaje", "cuenta"] },
-              "destino": {
-                "pattern": "^(personaje|cuenta)/(SavedVariables/)?[A-Za-z0-9_!\\-]+(\\.[A-Za-z0-9_!\\-]+)*\\.(txt|wtf|lua)$"
+            "if": { "properties": { "categoria": { "const": "ficheros-interfaz" } } },
+            "then": {
+              "description": "1.3: what is in Interface outside AddOns. At most one per package: the app checks it.",
+              "properties": {
+                "tipo": { "const": "carpeta" },
+                "ambito": { "const": "instalacion" },
+                "destino": { "const": "interfaz" }
               },
-              "bytes": { "maximum": 33554432 }
+              "not": {
+                "anyOf": [
+                  { "required": ["addon"] },
+                  { "required": ["marcadores"] },
+                  { "required": ["claves_quitadas"] },
+                  { "required": ["variable"] },
+                  { "required": ["perfil"] },
+                  { "required": ["adaptador"] }
+                ]
+              }
+            },
+            "else": {
+              "properties": {
+                "tipo": { "not": { "const": "carpeta" } },
+                "ambito": { "enum": ["personaje", "cuenta"] },
+                "destino": {
+                  "pattern": "^(personaje|cuenta)/(SavedVariables/)?[A-Za-z0-9_!\\-]+(\\.[A-Za-z0-9_!\\-]+)*\\.(txt|wtf|lua)$"
+                },
+                "bytes": { "maximum": 33554432 }
+              }
             }
           }
         },

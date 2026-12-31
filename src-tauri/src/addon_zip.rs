@@ -3,7 +3,8 @@
 //! porque lo que sale de aquí se escribe en `Interface/AddOns` del que importa. El tamaño no decide nada (#126): todo
 //! va por partes, sin tener un addon entero en memoria.
 
-use crate::operaciones::segmento_literal;
+use crate::deteccion::CARPETA_ADDONS;
+use crate::operaciones::{PREFIJO_TEMPORAL, segmento_literal};
 use serde::Serialize;
 use std::fmt;
 use std::io::{Read, Seek, Write};
@@ -64,7 +65,15 @@ struct Encontrado {
 /// Recorre `carpeta` con las mismas comprobaciones que `empaquetar`, sin leer los ficheros: sirve para ofrecer el
 /// addon (o decir por qué no viaja) sin comprimir nada.
 pub fn medir(carpeta: &Path) -> Result<Medida, ErrorAddon> {
-    let mut recorrido = Recorrido::default();
+    medida_de(carpeta, Recorrido::default())
+}
+
+/// Como `medir`, para la carpeta `Interface` sin lo que no es suyo (`AddOns` y las temporales de la app, #137).
+pub fn medir_interfaz(carpeta: &Path) -> Result<Medida, ErrorAddon> {
+    medida_de(carpeta, Recorrido::de_interfaz())
+}
+
+fn medida_de(carpeta: &Path, mut recorrido: Recorrido) -> Result<Medida, ErrorAddon> {
     recorrido.recorrer(carpeta, "", 0)?;
     Ok(Medida {
         bytes: recorrido.bytes,
@@ -75,8 +84,20 @@ pub fn medir(carpeta: &Path) -> Result<Medida, ErrorAddon> {
 /// Empaqueta `carpeta` en un ZIP que se escribe en `salida` según se comprime, sin tenerlo en memoria; devuelve
 /// `salida`. Los enlaces y uniones no se siguen: hacen fallar, porque podrían sacar ficheros de fuera del addon.
 pub fn empaquetar<W: Write>(carpeta: &Path, salida: W) -> Result<W, ErrorAddon> {
+    empaquetar_recorrido(carpeta, Recorrido::default(), salida)
+}
+
+/// Como `empaquetar`, para la carpeta `Interface` sin `AddOns` (#137).
+pub fn empaquetar_interfaz<W: Write>(carpeta: &Path, salida: W) -> Result<W, ErrorAddon> {
+    empaquetar_recorrido(carpeta, Recorrido::de_interfaz(), salida)
+}
+
+fn empaquetar_recorrido<W: Write>(
+    carpeta: &Path,
+    mut recorrido: Recorrido,
+    salida: W,
+) -> Result<W, ErrorAddon> {
     let no_se_lee = |e: &dyn fmt::Display| ErrorAddon::NoSeLee(e.to_string());
-    let mut recorrido = Recorrido::default();
     recorrido.recorrer(carpeta, "", 0)?;
     let opciones = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     // Sin `Seek`: cada fichero lleva su tamaño detrás de los datos. ZIP64 solo si un fichero pasa de 4 GiB.
@@ -97,9 +118,18 @@ pub fn empaquetar<W: Write>(carpeta: &Path, salida: W) -> Result<W, ErrorAddon> 
 struct Recorrido {
     ficheros: Vec<Encontrado>,
     bytes: u64,
+    /// La carpeta es `Interface`: en su primer nivel se salta lo que no es de ella.
+    interfaz: bool,
 }
 
 impl Recorrido {
+    fn de_interfaz() -> Self {
+        Self {
+            interfaz: true,
+            ..Self::default()
+        }
+    }
+
     fn recorrer(
         &mut self,
         carpeta: &Path,
@@ -118,6 +148,9 @@ impl Recorrido {
             let nombre = entrada.file_name().into_string().map_err(|nombre| {
                 ErrorAddon::RutaNoValida(format!("{prefijo}{}", nombre.to_string_lossy()))
             })?;
+            if self.interfaz && prefijo.is_empty() && ajeno_a_interfaz(&nombre) {
+                continue;
+            }
             let ruta = format!("{prefijo}{nombre}");
             if !segmento_literal(&nombre) {
                 return Err(ErrorAddon::RutaNoValida(ruta));
@@ -228,6 +261,17 @@ pub(crate) fn ruta_relativa_valida(ruta: &str) -> bool {
         && segmentos
             .iter()
             .all(|s| *s != "." && *s != ".." && segmento_literal(s))
+}
+
+/// Una ruta de la pieza de `Interface` (#137): relativa y segura como la de un addon, y fuera de `AddOns`.
+pub(crate) fn ruta_de_interfaz_valida(ruta: &str) -> bool {
+    ruta_relativa_valida(ruta) && !ruta.split('/').next().is_some_and(ajeno_a_interfaz)
+}
+
+/// Lo que hay en `Interface` y no viaja en su pieza: los addons, que tienen la suya, y las temporales de la app.
+fn ajeno_a_interfaz(nombre: &str) -> bool {
+    nombre.eq_ignore_ascii_case(CARPETA_ADDONS)
+        || nombre.to_ascii_lowercase().starts_with(PREFIJO_TEMPORAL)
 }
 
 #[cfg(test)]

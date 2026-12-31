@@ -2,6 +2,7 @@ use super::super::tests::{Escenario, diario_de, escenario};
 use super::super::{Estado, PaqueteImportado};
 use super::*;
 use crate::addon_zip::FicheroAddon;
+use crate::operaciones::Instalaciones;
 use crate::operaciones::sha256;
 use std::cell::Cell;
 use std::fs::{create_dir_all, read_to_string, write};
@@ -68,7 +69,10 @@ fn instalar(e: &Escenario) -> String {
             &e.personaje,
             paquete(),
             Vec::new(),
-            dominos(),
+            Instalaciones {
+                carpetas: dominos(),
+                interfaz: None,
+            },
             &cargar,
             || false,
         )
@@ -114,7 +118,10 @@ fn una_carpeta_que_ya_existe_aunque_sea_con_otras_mayusculas_no_se_pisa() {
         &e.personaje,
         paquete(),
         Vec::new(),
-        dominos(),
+        Instalaciones {
+            carpetas: dominos(),
+            interfaz: None,
+        },
         &cargar,
         || false,
     );
@@ -144,7 +151,10 @@ fn si_la_pieza_cambia_entre_preparar_e_instalar_no_queda_nada_a_medias() {
         &e.personaje,
         paquete(),
         Vec::new(),
-        dominos(),
+        Instalaciones {
+            carpetas: dominos(),
+            interfaz: None,
+        },
         &cambia,
         || false,
     );
@@ -256,7 +266,10 @@ fn una_carpeta_vacia_que_aparece_antes_de_renombrar_no_se_sustituye() {
         &e.personaje,
         paquete(),
         Vec::new(),
-        dominos(),
+        Instalaciones {
+            carpetas: dominos(),
+            interfaz: None,
+        },
         &aparece,
         || false,
     );
@@ -340,7 +353,10 @@ fn un_fichero_que_no_se_puede_leer_entero_no_deja_nada_a_medias() {
         &e.personaje,
         paquete(),
         Vec::new(),
-        dominos(),
+        Instalaciones {
+            carpetas: dominos(),
+            interfaz: None,
+        },
         &se_corta,
         || false,
     );
@@ -383,7 +399,10 @@ fn si_sustituir_falla_antes_de_apartar_la_carpeta_del_jugador_queda_entera() {
         &e.personaje,
         paquete(),
         Vec::new(),
-        sustituir,
+        Instalaciones {
+            carpetas: sustituir,
+            interfaz: None,
+        },
         &falla_al_instalar,
         || false,
     );
@@ -420,7 +439,10 @@ fn deshacer_una_sustitucion_con_cambios_avisa_de_que_la_anterior_no_vuelve() {
             &e.personaje,
             paquete(),
             Vec::new(),
-            sustituir,
+            Instalaciones {
+                carpetas: sustituir,
+                interfaz: None,
+            },
             &cargar,
             || false,
         )

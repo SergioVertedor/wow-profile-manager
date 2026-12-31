@@ -41,7 +41,8 @@ pub fn contenido(categoria: Categoria, pieza: &[u8]) -> Option<Contenido> {
         | Categoria::ModoEdicion
         | Categoria::MarcosBanda
         | Categoria::ConfigAddon
-        | Categoria::Addon => return None,
+        | Categoria::Addon
+        | Categoria::FicherosInterfaz => return None,
     };
     (!elementos.is_empty()).then_some(Contenido::Lista { elementos })
 }

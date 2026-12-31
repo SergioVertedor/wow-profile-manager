@@ -7,13 +7,13 @@ use crate::addons::Addon;
 use crate::claves_personaje::claves_de_personaje;
 use crate::config_addons::{self, ConfigAddons, NoExportable, Pista, Regla, id_unico};
 use crate::descubrimiento::{CARPETA_SAVED_VARIABLES as CARPETA_SV, nombres_de_carpetas};
-use crate::deteccion::{self, PersonajeUbicado, Producto};
+use crate::deteccion::{self, CARPETA_INTERFACE, PersonajeUbicado, Producto};
 use crate::error::ErrorNucleo;
 use crate::modo_edicion;
 use crate::operaciones::{ahora_rfc3339, segmento_literal};
 use crate::paquetes::{
-    AddonPaquete, Ambito, AmbitoEntrada, CarpetaAddon, Categoria, DeAddon, MARCADOR, Origen,
-    Paquete, Perfil, Pieza, RefAdaptador, Tipo, id_de_addon_valido,
+    AddonPaquete, Ambito, AmbitoEntrada, CarpetaAddon, CarpetaInterfaz, Categoria, DeAddon,
+    MARCADOR, Origen, Paquete, Perfil, Pieza, RefAdaptador, Tipo, id_de_addon_valido,
 };
 use crate::piezas::{
     ACTIVADO, DESACTIVADO, FUENTES, Filtro, Fuente, Quitadas, filtrar_addons, filtrar_opciones,
@@ -30,6 +30,9 @@ pub const EXTENSION: &str = "wowprofile";
 const NO_ADMITIDOS_EN_FICHERO: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 /// Las piezas de carpeta de addon: `carpeta-<addon>`. Ninguna otra pieza empieza así.
 const PREFIJO_ID_CARPETA: &str = "carpeta-";
+/// La pieza con lo que hay en `Interface` fuera de `AddOns` (#137).
+const ID_INTERFAZ: &str = "ficheros-interfaz";
+
 /// Lo que ve el diálogo de exportar: sin el contenido.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +44,8 @@ pub struct Propuesta {
     pub no_exportables: Vec<NoExportable>,
     /// Addons cuya carpeta no viaja (solo su enlace, en la lista de addons del paquete), con su motivo.
     pub carpetas_no_exportables: Vec<CarpetaNoExportable>,
+    /// Por qué no viajan los ficheros de `Interface` fuera de `AddOns`, si los hay y no pueden.
+    pub interfaz_no_exportable: Option<ErrorAddon>,
     pub juego_abierto: bool,
 }
 
@@ -81,6 +86,13 @@ struct Disponible {
     apartadas: Vec<String>,
     config: ConfigAddons,
     carpetas: Vec<CarpetaDisponible>,
+    interfaz: Option<InterfazDisponible>,
+}
+
+/// Lo que hay en `Interface` fuera de `AddOns`, y lo que ocupa o por qué no puede viajar.
+struct InterfazDisponible {
+    origen: PathBuf,
+    medida: Result<Medida, ErrorAddon>,
 }
 
 /// La carpeta de un addon instalado y lo que ocupa, o por qué no puede viajar.
@@ -122,19 +134,50 @@ pub fn paquete(personaje: &PersonajeUbicado, pedido: &Pedido) -> Result<Paquete,
     let addons = deteccion::addons_de(&personaje.raiz_version, personaje.producto)?;
     let disponible = disponible(personaje, &addons.addons)?;
     let carpetas = elegir_carpetas(&disponible.carpetas, &pedido.seleccion)?;
+    let de_interfaz = elegir_interfaz(disponible.interfaz, &pedido.seleccion)?;
     let todas = disponible
         .ficheros
         .into_iter()
         .chain(disponible.config.piezas.into_iter().map(|p| p.pieza))
         .collect();
-    let (elegidas, perfil) = elegir(todas, !carpetas.is_empty(), pedido, ahora_rfc3339())?;
+    let (elegidas, perfil) = elegir(
+        todas,
+        !carpetas.is_empty() || de_interfaz.is_some(),
+        pedido,
+        ahora_rfc3339(),
+    )?;
     let origen = Origen {
         producto: personaje.producto.codigo(),
         build,
         interfaz,
     };
     let addons = addons_del_paquete(&elegidas, &carpetas, &addons.addons, personaje.producto);
-    Paquete::nuevo(perfil, origen, addons, elegidas)?.con_carpetas(carpetas)
+    Paquete::nuevo(perfil, origen, addons, elegidas)?
+        .con_carpetas(carpetas)?
+        .con_interfaz(de_interfaz)
+}
+
+/// Los ficheros de `Interface`, si se pidieron y pueden viajar.
+fn elegir_interfaz(
+    interfaz: Option<InterfazDisponible>,
+    seleccion: &[String],
+) -> Result<Option<CarpetaInterfaz>, ErrorNucleo> {
+    if !seleccion.iter().any(|id| id == ID_INTERFAZ) {
+        return Ok(None);
+    }
+    interfaz
+        .map(|InterfazDisponible { origen, medida }| match medida {
+            Ok(medida) => Ok(CarpetaInterfaz {
+                id: ID_INTERFAZ.to_owned(),
+                origen,
+                bytes: medida.bytes,
+                ficheros: medida.ficheros,
+            }),
+            Err(motivo) => Err(ErrorNucleo::InterfazNoEmpaquetada {
+                detalle: motivo.to_string(),
+            }),
+        })
+        .transpose()
 }
 
 /// Las carpetas pedidas que pueden viajar. Juntas, sin comprimir, no pueden pasar del límite de addons del formato.
@@ -230,7 +273,19 @@ fn disponible(personaje: &PersonajeUbicado, addons: &[Addon]) -> Result<Disponib
         apartadas,
         config,
         carpetas,
+        interfaz: interfaz_disponible(personaje),
     })
+}
+
+/// Lo que hay en `Interface` fuera de `AddOns`, medido sin leerlo. `None` si no hay nada.
+fn interfaz_disponible(personaje: &PersonajeUbicado) -> Option<InterfazDisponible> {
+    let origen = personaje.raiz_version.join(CARPETA_INTERFACE);
+    if !origen.is_dir() {
+        return None;
+    }
+    let medida = addon_zip::medir_interfaz(&origen);
+    let vacia = medida.as_ref().is_ok_and(|m| m.ficheros == 0);
+    (!vacia).then_some(InterfazDisponible { origen, medida })
 }
 
 /// Las carpetas de todos los addons instalados, medidas sin leerlas (#126). Salen marcadas las de `marcadas` (en
@@ -349,23 +404,21 @@ fn propuesta(disponible: Disponible, juego_abierto: bool) -> Propuesta {
     let carpetas = disponible.carpetas.iter().filter_map(|c| {
         let medida = c.medida.as_ref().ok()?;
         Some(PiezaPropuesta {
-            id: c.id.clone(),
-            categoria: Categoria::Addon,
-            tipo: Tipo::Carpeta,
-            ambito: AmbitoEntrada::Instalacion,
-            bytes: medida.bytes,
-            quitadas: Vec::new(),
             // Se ofrecen todas; marcadas las que usa el personaje y sus dependencias (#126). Quien exporta decide, y la
             // interfaz avisa de los riesgos y la licencia.
             marcada: c.marcada,
             addon: Some(c.carpeta.clone()),
-            variable: None,
-            perfil: None,
-            regla: None,
-            version_no_medida: false,
-            pistas: Vec::new(),
+            ..propuesta_de_carpeta(&c.id, Categoria::Addon, medida)
         })
     });
+    let medida_interfaz = disponible.interfaz.as_ref().map(|i| &i.medida);
+    let interfaz = medida_interfaz
+        .and_then(|medida| medida.as_ref().ok())
+        .map(|medida| PiezaPropuesta {
+            marcada: true,
+            ..propuesta_de_carpeta(ID_INTERFAZ, Categoria::FicherosInterfaz, medida)
+        });
+    let interfaz_no_exportable = medida_interfaz.and_then(|medida| medida.as_ref().err());
     let carpetas_no_exportables = disponible
         .carpetas
         .iter()
@@ -380,11 +433,34 @@ fn propuesta(disponible: Disponible, juego_abierto: bool) -> Propuesta {
         })
         .collect();
     Propuesta {
-        piezas: ficheros.chain(config).chain(carpetas).collect(),
+        interfaz_no_exportable: interfaz_no_exportable.cloned(),
+        piezas: ficheros
+            .chain(config)
+            .chain(carpetas)
+            .chain(interfaz)
+            .collect(),
         apartadas: disponible.apartadas,
         no_exportables: disponible.config.no_exportables,
         carpetas_no_exportables,
         juego_abierto,
+    }
+}
+
+fn propuesta_de_carpeta(id: &str, categoria: Categoria, medida: &Medida) -> PiezaPropuesta {
+    PiezaPropuesta {
+        id: id.to_owned(),
+        categoria,
+        tipo: Tipo::Carpeta,
+        ambito: AmbitoEntrada::Instalacion,
+        bytes: medida.bytes,
+        quitadas: Vec::new(),
+        marcada: false,
+        addon: None,
+        variable: None,
+        perfil: None,
+        regla: None,
+        version_no_medida: false,
+        pistas: Vec::new(),
     }
 }
 
@@ -1097,6 +1173,41 @@ mod tests {
 
         assert!(marcadas.contains("ellesmereuibags"));
         assert!(!marcadas.contains("ellesmereuichat"));
+    }
+
+    #[test]
+    fn lo_de_interface_fuera_de_addons_sale_en_una_pieza_marcada_y_viaja() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pj = personaje(tmp.path());
+        con_version(tmp.path(), &pj);
+        instalar(&pj, "Dominos");
+        let interfaz = pj.raiz_version.join(CARPETA_INTERFACE);
+        let de_interfaz = |p: &Propuesta| {
+            let pieza = p.piezas.iter().find(|p| p.id == ID_INTERFAZ);
+            pieza.map(|p| (p.marcada, p.bytes))
+        };
+        let proponer = || propuesta(disponible(&pj, &[addon("Dominos")]).unwrap(), false);
+        assert_eq!(de_interfaz(&proponer()), None, "sin nada, no se ofrece");
+
+        create_dir_all(interfaz.join("Sonidos")).unwrap();
+        write(interfaz.join("Sonidos/aviso.ogg"), "1234").unwrap();
+        assert_eq!(de_interfaz(&proponer()), Some((true, 4)));
+
+        let pedido = Pedido {
+            seleccion: vec![ID_INTERFAZ.into()],
+            nombre: "Druida".into(),
+            descripcion: String::new(),
+        };
+        let paquete = paquete(&pj, &pedido).unwrap();
+        assert_eq!(paquete.manifiesto.formato.version, "1.3");
+
+        write(interfaz.join("AUX.ogg"), "x").unwrap();
+        let rota = proponer();
+        assert_eq!(de_interfaz(&rota), None);
+        assert_eq!(
+            rota.interfaz_no_exportable,
+            Some(ErrorAddon::RutaNoValida("AUX.ogg".into()))
+        );
     }
 
     #[test]

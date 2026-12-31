@@ -57,6 +57,7 @@ const PROPUESTA: PropuestaExportacion = {
   apartadas: [],
   noExportables: [],
   carpetasNoExportables: [],
+  interfazNoExportable: null,
   juegoAbierto: false,
 };
 
@@ -347,6 +348,27 @@ describe("ExportarPersonaje", () => {
     await within(dialogo).findByText("Guardado como Druida.wowprofile.");
     // La genérica no la marca el simple: solo lo que ya salía marcado.
     expect(llamadas[llamadas.length - 1].argumentos).toMatchObject({ seleccion: ["macros", "dominos-perfil"] });
+  });
+
+  it("lo de Interface fuera de AddOns sale en simple con su casilla, y si no puede viajar dice por qué", async () => {
+    const deInterfaz = pieza({
+      id: "ficheros-interfaz",
+      categoria: "ficheros-interfaz",
+      tipo: "carpeta",
+      ambito: "instalacion",
+    });
+    pintar({ propuesta_exportacion: () => ({ ...PROPUESTA, piezas: [...PROPUESTA.piezas, deInterfaz] }) });
+    const vista = await abrir();
+    const casilla = within(vista).getByRole("checkbox", { name: "Sonidos, texturas y otros ficheros de Interface" });
+    expect((casilla as HTMLInputElement).checked).toBe(true);
+    expect(within(vista).getByText(/fuera de AddOns/)).toBeTruthy();
+    expect(within(vista).queryByText(/no se pueden llevar/)).toBeNull();
+    cleanup();
+
+    const interfazNoExportable = { codigo: "rutaNoValida", detalle: "AUX.ogg" };
+    pintar({ propuesta_exportacion: () => ({ ...PROPUESTA, interfazNoExportable }) });
+    const rota = await abrir();
+    expect(within(rota).getByText(/otros ficheros de Interface no se pueden llevar:.*AUX\.ogg/)).toBeTruthy();
   });
 
   it("en simple se pueden añadir los addons que el personaje no usa, y el total los cuenta", async () => {

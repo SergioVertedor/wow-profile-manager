@@ -46,7 +46,7 @@ fn importar(e: &Escenario) -> String {
             &e.personaje,
             paquete(),
             tres(),
-            Vec::new(),
+            Instalaciones::default(),
             &sin_carpetas,
             || false,
         )
@@ -124,7 +124,7 @@ fn si_el_disco_no_es_el_del_plan_no_crea_nada() {
         &e.personaje,
         paquete(),
         tres(),
-        Vec::new(),
+        Instalaciones::default(),
         &sin_carpetas,
         || false,
     );
@@ -144,7 +144,7 @@ fn un_fichero_que_aparecio_desde_el_plan_no_se_pisa() {
         &e.personaje,
         paquete(),
         tres(),
-        Vec::new(),
+        Instalaciones::default(),
         &sin_carpetas,
         || false,
     );
@@ -165,7 +165,7 @@ fn una_ruta_fuera_de_su_carpeta_se_rechaza() {
             &e.personaje,
             paquete(),
             vec![escritura(fichero, false, "y", None)],
-            Vec::new(),
+            Instalaciones::default(),
             &sin_carpetas,
             || false,
         );
@@ -196,7 +196,7 @@ fn una_union_en_la_cuenta_se_rechaza_sin_tocar_nada() {
         &e.personaje,
         paquete(),
         vec![escritura("SavedVariables/X.lua", true, "x", None)],
-        Vec::new(),
+        Instalaciones::default(),
         &sin_carpetas,
         || false,
     );
@@ -218,7 +218,7 @@ fn con_el_juego_abierto_no_hace_nada() {
             &e.personaje,
             paquete(),
             tres(),
-            Vec::new(),
+            Instalaciones::default(),
             &sin_carpetas,
             || true
         ),
@@ -249,7 +249,7 @@ fn si_falla_a_mitad_restaura_lo_escrito() {
         &e.personaje,
         paquete(),
         escrituras,
-        Vec::new(),
+        Instalaciones::default(),
         &sin_carpetas,
         || false,
     );
@@ -311,7 +311,7 @@ fn una_importacion_a_medias_bloquea_las_demas_operaciones() {
             &e.personaje,
             paquete(),
             tres(),
-            Vec::new(),
+            Instalaciones::default(),
             &sin_carpetas,
             || false
         ),
@@ -504,7 +504,7 @@ fn una_importacion_posterior_en_otro_personaje_de_la_cuenta_bloquea_deshacer() {
                 "SET b \"1\"\r\n",
                 Some(CONFIG_CUENTA),
             )],
-            Vec::new(),
+            Instalaciones::default(),
             &sin_carpetas,
             || false,
         )
