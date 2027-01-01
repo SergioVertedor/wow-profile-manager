@@ -286,7 +286,7 @@ function Fichero({
         <p className={css.secundarioTexto}>{t("importar.escritaEn", { personaje: escritaPor(fichero.escritaEn) })}</p>
       )}
       {fichero.avisos.map((aviso) => (
-        <Aviso key={`${aviso.tipo}-${aviso.addon}`} texto={textoDeAviso(t, aviso)} />
+        <Aviso key={`${aviso.tipo}-${aviso.tipo === "nombreDeducido" ? aviso.nombre : aviso.addon}`} texto={textoDeAviso(t, aviso)} />
       ))}
       {fichero.elementos.length > 0 && (
         <ul className={css.elementos}>
@@ -350,6 +350,9 @@ function nombreDeElemento(t: TFunction, elemento: Elemento): string {
 function textoDeAviso(t: TFunction, aviso: AvisoFichero): string {
   if (aviso.tipo === "faltaAddon") {
     return t("importar.avisos.faltaAddon", { addon: aviso.addon });
+  }
+  if (aviso.tipo === "nombreDeducido") {
+    return t("importar.avisos.nombreDeducido", { nombre: aviso.nombre });
   }
   return t("importar.avisos.versionNoMedida", {
     addon: aviso.addon,

@@ -51,6 +51,23 @@ pub struct NombreResuelto {
     pub origen: OrigenNombre,
 }
 
+#[cfg(test)]
+impl NombreResuelto {
+    pub fn de_los_datos(texto: &str) -> Self {
+        Self {
+            texto: texto.to_owned(),
+            origen: OrigenNombre::Datos,
+        }
+    }
+
+    pub fn de_la_carpeta(texto: &str) -> Self {
+        Self {
+            texto: texto.to_owned(),
+            origen: OrigenNombre::Carpeta,
+        }
+    }
+}
+
 /// `Datos`: la clave existe en los `SavedVariables` de la cuenta. `Carpeta`: deducido de la carpeta, sin confirmar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]

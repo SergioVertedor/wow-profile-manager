@@ -654,7 +654,10 @@ describe("Importar", () => {
                 categoria: "config-addon",
                 destino: "cuenta/SavedVariables/Dominos.lua",
                 elementos: [{ nombre: "Goldberg Joestar", cambio: "cambiado", antes: "Default", despues: "Tanque", clase: "perfilDe" }],
-                avisos: [{ tipo: "faltaAddon", addon: "Dominos" }],
+                avisos: [
+                  { tipo: "faltaAddon", addon: "Dominos" },
+                  { tipo: "nombreDeducido", nombre: "Goldberg Joestar" },
+                ],
               },
             ],
           },
@@ -685,6 +688,7 @@ describe("Importar", () => {
     expect(screen.getByRole("radio", { name: "Sobrescribir «Default»", description: /También lo usan Otro Pj/ })).toBeTruthy();
     expect(screen.getByText("Perfil de Goldberg Joestar")).toBeTruthy();
     expect(screen.getByText(/Dominos no está instalado aquí/)).toBeTruthy();
+    expect(screen.getByText(/Ningún addon de esta cuenta tiene datos de «Goldberg Joestar»/)).toBeTruthy();
     expect(screen.getByText(/no se sabe cómo se llama este personaje/)).toBeTruthy();
     expect(screen.getByText(/Decide antes lo que falta/)).toBeTruthy();
 

@@ -494,6 +494,7 @@
     "avisos": {
       "faltaAddon": "{{addon}} is not installed here: it is saved anyway and used once you install it.",
       "versionNoMedida": "{{addon}} {{instalada}}: this was checked with version {{medidas}}; it could carry more than its settings.",
+      "nombreDeducido": "No addon in this account has data for “{{nombre}}”: the name comes from its folder. If the addon stores it under another name, it will not use what you import.",
       "sinVersion": "(no version)"
     },
     "elemento": {

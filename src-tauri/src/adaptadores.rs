@@ -6,9 +6,10 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 /// Los ficheros del catálogo. Uno nuevo se añade aquí y en `src-tauri/adaptadores/`.
-const FICHEROS: [&str; 11] = [
+const FICHEROS: [&str; 12] = [
     include_str!("../adaptadores/auctionator.json"),
     include_str!("../adaptadores/buggrabber.json"),
+    include_str!("../adaptadores/cheapupgrades.json"),
     include_str!("../adaptadores/ellesmereui.json"),
     include_str!("../adaptadores/forever-dungeon-journal.json"),
     include_str!("../adaptadores/layerswap.json"),

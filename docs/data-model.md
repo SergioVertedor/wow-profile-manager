@@ -116,8 +116,8 @@ A subfolder of the installation (`_retail_`, `_forever_`…).
 |---|---|
 | `carpeta` | name of the subfolder |
 | `producto` | `<carpeta>/.flavor.info`: `wow` in `_retail_`, `wowf` in `_forever_` [V] |
-| `build` | root `.build.info`, `Version` column of the row whose `Product` matches [V] |
-| `interfaz` | `WTF/Config.wtf`, `SET engineSurveyPatch` (`16001` in Forever, `120105` in Retail) [V] |
+| `build` | root `.build.info`, `Version` column of the row whose `Product` matches [V]; with several, the one with `Active` = 1, otherwise the first [H] |
+| `interfaz` | `WTF/Config.wtf`, `SET engineSurveyPatch` (`16001` in Forever, `120105` in Retail) [V]; case-insensitive, with or without a BOM |
 
 - The app works with `wowf` and `wow`. Other products are listed as "not supported".
 - If `Config.wtf` has no `engineSurveyPatch`, the version cannot be exported yet. [H] Opening the game once is
@@ -158,6 +158,7 @@ in the name and another with the name in ASCII and a hexadecimal suffix (`…8D3
   the `.lua` files of `<cuenta>/SavedVariables`. In Forever the key has no realm (`"Goldberg Joestar"`) [V]; in
   Retail it does (`"Gøldberg - Sanguino"`) [V]. The match is exact: the data confirm the folder's candidate,
   they do not look for similar names. The result says where it comes from: `datos` or `carpeta`.
+  Importing something stored under a `carpeta` name shows a warning in the preview; it does not block.
 - A folder with a suffix (`Goldber8D31D`, `Bison2D457`) carries the last 5 characters of the character's GUID
   (`character-list-order.txt`: `1379-0928D31D`) [V]. WoW names have no digits [I], so a
   folder with digits yields no name: it stays unresolved.
@@ -243,7 +244,7 @@ as is, so what you see is exactly what will be done.
 | part | what it holds |
 |---|---|
 | `cambios` | one per file: real path, action (`crear`, `sobrescribir` or `fusionar` a profile), hash of the file read (or "did not exist"), new content and its hash, source entry, and whether it affects the whole account |
-| `avisos` | do not prevent applying: different class, different interface within the same game version, missing addon, unknown adapter |
+| `avisos` | do not prevent applying: different class, different interface within the same game version, missing addon, unknown adapter, character name only deduced from the folder |
 | `bloqueos` | prevent applying: WoW open, invalid package, nonexistent target |
 
 Rules:
