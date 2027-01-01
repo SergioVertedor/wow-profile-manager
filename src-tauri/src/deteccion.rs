@@ -8,6 +8,7 @@ use crate::bpsv;
 use crate::descubrimiento::{Cuentas, NombreResuelto, OrigenNombre, descubrir};
 use crate::disco::{clave_de_ruta, es_enlace, leer_texto, subcarpetas};
 use crate::error::ErrorNucleo;
+use crate::piezas::clave_de_opcion;
 use crate::preferencias::Preferencias;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -130,7 +131,9 @@ pub const CARPETA_ACCOUNT: &str = "Account";
 const CONFIG_WTF: &str = "Config.wtf";
 pub(crate) const CARPETA_INTERFACE: &str = "Interface";
 pub(crate) const CARPETA_ADDONS: &str = "AddOns";
-const PREFIJO_INTERFAZ: &str = "SET engineSurveyPatch ";
+const CVAR_INTERFAZ: &str = "engineSurveyPatch";
+/// Columna `Active` de `.build.info`: la fila en uso.
+const ACTIVA: &str = "1";
 
 /// Instalaciones de este equipo, buscadas en todas las fuentes. Si las preferencias no se pudieron leer, se detecta
 /// sin ellas y se dice por qué.
@@ -353,22 +356,32 @@ fn valor_de(texto: &str, columna: &str) -> Option<String> {
         .map(|v| v.trim().to_owned())
 }
 
-/// Columna `Version` de la fila de `.build.info` cuyo `Product` es el de la versión [V].
+/// Columna `Version` de la fila de `.build.info` cuyo `Product` es el de la versión [V]. Con varias, la activa; si
+/// ninguna lo está, la primera [H: solo se han medido ficheros con una fila por producto].
 fn build_de(build_info: &str, producto: &str) -> Option<String> {
-    bpsv::leer(build_info)
-        .into_iter()
-        .find(|fila| fila.get("Product") == Some(&producto))
+    let filas = bpsv::leer(build_info);
+    let mut del_producto = filas
+        .iter()
+        .filter(|fila| fila.get("Product") == Some(&producto));
+    del_producto
+        .clone()
+        .find(|fila| fila.get("Active") == Some(&ACTIVA))
+        .or_else(|| del_producto.next())
         .and_then(|fila| fila.get("Version").map(|v| (*v).to_owned()))
 }
 
-/// Valor de `SET engineSurveyPatch "16001"` en `Config.wtf` [V]. Si no es un número, no hay interfaz.
+/// Valor de `SET engineSurveyPatch "16001"` en `Config.wtf` [V], sin distinguir mayúsculas y con o sin BOM. Si no es un
+/// número, no hay interfaz.
 fn interfaz_de(config_wtf: &str) -> Option<u32> {
-    config_wtf.lines().find_map(|linea| {
-        linea
-            .trim()
-            .strip_prefix(PREFIJO_INTERFAZ)
-            .and_then(|valor| valor.trim().trim_matches('"').parse().ok())
-    })
+    config_wtf
+        .lines()
+        .filter(|linea| {
+            clave_de_opcion(linea).is_some_and(|c| c.eq_ignore_ascii_case(CVAR_INTERFAZ))
+        })
+        .find_map(|linea| {
+            let valor = linea.split_whitespace().nth(2)?;
+            valor.trim_matches('"').parse().ok()
+        })
 }
 
 /// Los addons instalados de una carpeta de versión (`<raíz>/<versión>`).
@@ -686,6 +699,42 @@ mod tests {
         assert_eq!(interfaz_de("SET locale \"esES\""), None);
         assert_eq!(interfaz_de("SET engineSurveyPatch \"\""), None);
         assert_eq!(interfaz_de("SET engineSurveyPatch \"16.0\""), None);
+        assert_eq!(interfaz_de("SET engineSurveyPatchOtra \"16001\""), None);
+    }
+
+    #[test]
+    fn interfaz_con_otras_mayusculas_y_con_bom() {
+        assert_eq!(
+            interfaz_de("SET locale \"esES\"\r\nset EngineSurveyPatch \"16001\"\r\n"),
+            Some(16001)
+        );
+        assert_eq!(
+            interfaz_de("\u{feff}SET engineSurveyPatch \"16001\"\r\n"),
+            Some(16001)
+        );
+    }
+
+    #[test]
+    fn con_varias_filas_del_producto_gana_la_activa() {
+        let con = |primera: &str, segunda: &str| {
+            format!(
+                "Branch!STRING:0|Active!DEC:1|Version!STRING:0|Product!STRING:0\n\
+                 us|{primera}|1.60.0.1|wowf\neu|1|12.1.5.70783|wow\neu|{segunda}|1.60.1.70938|wowf\n"
+            )
+        };
+        let build = |texto: &str| build_de(texto, "wowf");
+        assert_eq!(build(&con("0", "1")).as_deref(), Some("1.60.1.70938"));
+        assert_eq!(build(&con("1", "0")).as_deref(), Some("1.60.0.1"));
+        assert_eq!(
+            build(&con("0", "0")).as_deref(),
+            Some("1.60.0.1"),
+            "sin ninguna activa, la primera"
+        );
+        assert_eq!(
+            build("Version!STRING:0|Product!STRING:0\n1.60.1.70938|wowf\n").as_deref(),
+            Some("1.60.1.70938"),
+            "sin la columna, tampoco se pierde"
+        );
     }
 
     #[test]
