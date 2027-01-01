@@ -59,6 +59,15 @@ impl EntradaAddon<'_> {
         self.en_cuenta && !matches!(self.forma, Forma::Perfil { .. })
     }
 
+    /// Escribe con la clave del personaje: si no es la suya, el addon no usará lo importado.
+    pub fn usa_clave(&self) -> bool {
+        match self.forma {
+            Forma::Perfil { .. } => true,
+            Forma::Adaptador { regla, .. } => !regla.solo_personaje.is_empty(),
+            Forma::Generico => false,
+        }
+    }
+
     /// Marcada por defecto (decisión 10): lo que sale de un adaptador o de AceDB. Los genéricos, no.
     pub fn marcada(&self) -> bool {
         !matches!(self.forma, Forma::Generico)

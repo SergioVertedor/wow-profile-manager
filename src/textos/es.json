@@ -494,6 +494,7 @@
     "avisos": {
       "faltaAddon": "{{addon}} no está instalado aquí: se guarda igual y lo usará cuando lo instales.",
       "versionNoMedida": "{{addon}} {{instalada}}: esto se comprobó con la versión {{medidas}}; podría llevar algo más que su configuración.",
+      "nombreDeducido": "Ningún addon de esta cuenta tiene datos de «{{nombre}}»: el nombre sale de su carpeta. Si el addon lo guarda con otro nombre, no usará lo importado.",
       "sinVersion": "(sin versión)"
     },
     "elemento": {

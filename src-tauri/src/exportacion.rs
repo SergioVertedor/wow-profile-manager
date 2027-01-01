@@ -211,10 +211,7 @@ fn elegir_carpetas(
 /// El nombre que propone el diálogo de guardar (#129): `<personaje>-<AAAA-MM-DD>.wowprofile`, con el nombre del
 /// personaje en los datos (o el de su carpeta si no se sabe) y la fecha del día.
 pub fn nombre_propuesto(personaje: &PersonajeUbicado, fecha: time::Date) -> String {
-    let nombre = personaje
-        .nombre_en_datos
-        .as_deref()
-        .unwrap_or(&personaje.personaje);
+    let nombre = personaje.clave().unwrap_or(&personaje.personaje);
     nombre_de_fichero(&format!(
         "{nombre}-{:04}-{:02}-{:02}",
         fecha.year(),
@@ -1396,9 +1393,10 @@ mod tests {
     fn el_nombre_propuesto_es_el_personaje_y_la_fecha() {
         let tmp = tempfile::tempdir().unwrap();
         let mut pj = personaje(tmp.path());
+        use crate::descubrimiento::NombreResuelto;
         let fecha = time::Date::from_calendar_date(2026, time::Month::December, 7).unwrap();
 
-        pj.nombre_en_datos = Some("Goldberg Sp".into());
+        pj.nombre_en_datos = Some(NombreResuelto::de_los_datos("Goldberg Sp"));
         assert_eq!(
             nombre_propuesto(&pj, fecha),
             "Goldberg Sp-2026-12-07.wowprofile"
@@ -1411,7 +1409,7 @@ mod tests {
             "Goldberg-Sp-2026-12-07.wowprofile"
         );
 
-        pj.nombre_en_datos = Some("Raro: a/b".into());
+        pj.nombre_en_datos = Some(NombreResuelto::de_los_datos("Raro: a/b"));
         assert_eq!(
             nombre_propuesto(&pj, fecha),
             "Raro_ a_b-2026-12-07.wowprofile"

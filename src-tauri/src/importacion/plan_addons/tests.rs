@@ -3,6 +3,7 @@
 
 use super::super::{AccionPerfil, AvisoFichero, ResultadoPersonaje};
 use super::super::{DecisionCuenta, DecisionPerfil, Grupo, PaquetesAbiertos, Pedido, VistaPrevia};
+use crate::descubrimiento::NombreResuelto;
 use crate::deteccion::{PersonajeUbicado, Producto};
 use crate::importacion::aplicar::Resultado;
 use crate::lua::{Documento, MARCADOR_PERSONAJE};
@@ -136,7 +137,7 @@ fn pj(m: &Mundo, carpeta: &str, nombre: &str) -> PersonajeUbicado {
         cuenta: CUENTA.into(),
         reino: "93".into(),
         personaje: carpeta.into(),
-        nombre_en_datos: Some(nombre.into()),
+        nombre_en_datos: Some(NombreResuelto::de_los_datos(nombre)),
     }
 }
 
@@ -227,6 +228,41 @@ fn el_fichero_de_cuenta_se_planifica_una_vez_con_todos_los_destinos() {
             .any(|f| !f.en_cuenta && f.grupo == Grupo::Nuevo)
     );
     assert!(a.conflictos.is_empty() && a.conflictos_perfil.is_empty());
+}
+
+#[test]
+fn un_nombre_deducido_se_avisa_solo_donde_se_escribe() {
+    let m = mundo();
+    let mut destinos = destinos(&m);
+    destinos[1].nombre_en_datos = Some(NombreResuelto::de_la_carpeta("Otra Pj"));
+    let deducidos = |seleccion: &[&str]| -> Vec<(bool, String)> {
+        let pedido = Pedido {
+            seleccion: seleccion.iter().map(|s| (*s).to_owned()).collect(),
+            ..pedido(true)
+        };
+        let vista = m
+            .abiertos
+            .vista_previa(&m.sha256, destinos.clone(), &pedido, false)
+            .unwrap();
+        vista.plan.personajes[0]
+            .ficheros
+            .iter()
+            .chain(&vista.plan.personajes[1].ficheros)
+            .filter(|f| f.escrita_en.is_none())
+            .flat_map(|f| f.avisos.iter().map(move |a| (f.en_cuenta, a)))
+            .filter_map(|(en_cuenta, aviso)| match aviso {
+                AvisoFichero::NombreDeducido { nombre } => Some((en_cuenta, nombre.clone())),
+                _ => None,
+            })
+            .collect()
+    };
+
+    assert_eq!(
+        deducidos(&["addon-dominos-perfil", "addon-dominos-personaje"]),
+        [(true, "Otra Pj".to_owned())],
+        "el perfil lleva la clave; el confirmado y el fichero genérico, sin aviso"
+    );
+    assert!(deducidos(&["addon-dominos-cuenta"]).is_empty());
 }
 
 #[test]
