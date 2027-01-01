@@ -116,8 +116,8 @@ A subfolder of the installation (`_retail_`, `_forever_`…).
 |---|---|
 | `carpeta` | name of the subfolder |
 | `producto` | `<carpeta>/.flavor.info`: `wow` in `_retail_`, `wowf` in `_forever_` [V] |
-| `build` | root `.build.info`, `Version` column of the row whose `Product` matches [V] |
-| `interfaz` | `WTF/Config.wtf`, `SET engineSurveyPatch` (`16001` in Forever, `120105` in Retail) [V] |
+| `build` | root `.build.info`, `Version` column of the row whose `Product` matches [V]; with several, the one with `Active` = 1, otherwise the first [H] |
+| `interfaz` | `WTF/Config.wtf`, `SET engineSurveyPatch` (`16001` in Forever, `120105` in Retail) [V]; case-insensitive, with or without a BOM |
 
 - The app works with `wowf` and `wow`. Other products are listed as "not supported".
 - If `Config.wtf` has no `engineSurveyPatch`, the version cannot be exported yet. [H] Opening the game once is
