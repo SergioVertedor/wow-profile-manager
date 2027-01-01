@@ -615,7 +615,7 @@ fn destino_de(personaje: &PersonajeUbicado) -> Destino {
         cuenta: personaje.cuenta.clone(),
         carpeta_reino: personaje.reino.clone(),
         carpeta_personaje: personaje.personaje.clone(),
-        nombre_en_datos: personaje.nombre_en_datos.clone(),
+        nombre_en_datos: personaje.clave().map(str::to_owned),
     }
 }
 
@@ -994,6 +994,7 @@ pub(crate) fn ahora_rfc3339() -> String {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use crate::descubrimiento::NombreResuelto;
     use crate::deteccion::Producto;
     use std::fs::{create_dir_all, write};
 
@@ -1036,7 +1037,7 @@ pub(super) mod tests {
             cuenta: "1#1".into(),
             reino: "93".into(),
             personaje: "Goldberg-Soulreaper".into(),
-            nombre_en_datos: Some("Goldberg Soulreaper".into()),
+            nombre_en_datos: Some(NombreResuelto::de_los_datos("Goldberg Soulreaper")),
         };
         let carpeta = personaje.carpeta();
         create_dir_all(carpeta.join("SavedVariables")).unwrap();

@@ -243,6 +243,9 @@ pub enum AvisoFichero {
         #[serde(skip_serializing_if = "Option::is_none")]
         instalada: Option<String>,
     },
+    /// Se escribe con un nombre deducido de la carpeta, que ningún addon de la cuenta confirma (#116).
+    #[serde(rename_all = "camelCase")]
+    NombreDeducido { nombre: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

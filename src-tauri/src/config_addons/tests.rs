@@ -1,4 +1,5 @@
 use super::*;
+use crate::descubrimiento::NombreResuelto;
 use crate::deteccion::Producto;
 use crate::toc::Toc;
 use std::fs::{create_dir_all, write};
@@ -12,7 +13,7 @@ fn personaje(raiz: &Path, nombre: Option<&str>) -> PersonajeUbicado {
         cuenta: "123#1".into(),
         reino: "93".into(),
         personaje: "Goldberg-Joestar".into(),
-        nombre_en_datos: nombre.map(str::to_owned),
+        nombre_en_datos: nombre.map(NombreResuelto::de_los_datos),
     };
     create_dir_all(ubicado.carpeta().join(CARPETA_SV)).unwrap();
     create_dir_all(ubicado.carpeta_cuenta().join(CARPETA_SV)).unwrap();

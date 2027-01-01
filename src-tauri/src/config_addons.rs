@@ -115,7 +115,7 @@ pub fn de_personaje(
     let mut contexto = Contexto {
         cuenta: personaje.carpeta_cuenta().join(CARPETA_SV),
         personaje_sv: personaje.carpeta().join(CARPETA_SV),
-        clave: personaje.nombre_en_datos.as_deref(),
+        clave: personaje.clave(),
         claves_cuenta,
         ids: HashSet::new(),
         salida: ConfigAddons::default(),

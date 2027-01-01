@@ -5,7 +5,7 @@
 use crate::addons::{Addons, descubrir_addons};
 use crate::agente_battlenet;
 use crate::bpsv;
-use crate::descubrimiento::{Cuentas, descubrir};
+use crate::descubrimiento::{Cuentas, NombreResuelto, OrigenNombre, descubrir};
 use crate::disco::{clave_de_ruta, es_enlace, leer_texto, subcarpetas};
 use crate::error::ErrorNucleo;
 use crate::preferencias::Preferencias;
@@ -447,10 +447,24 @@ pub struct PersonajeUbicado {
     pub cuenta: String,
     pub reino: String,
     pub personaje: String,
-    pub nombre_en_datos: Option<String>,
+    /// Cómo se llama en los datos y si ellos lo confirman (#116).
+    pub nombre_en_datos: Option<NombreResuelto>,
 }
 
 impl PersonajeUbicado {
+    /// La clave con la que los addons guardan lo suyo, confirmada o no.
+    pub fn clave(&self) -> Option<&str> {
+        self.nombre_en_datos.as_ref().map(|n| n.texto.as_str())
+    }
+
+    /// La clave, si solo se ha deducido de la carpeta: los datos de la cuenta no la traen.
+    pub fn clave_deducida(&self) -> Option<&str> {
+        self.nombre_en_datos
+            .as_ref()
+            .filter(|n| n.origen == OrigenNombre::Carpeta)
+            .map(|n| n.texto.as_str())
+    }
+
     /// Ruta de su carpeta relativa a la raíz de la versión, con `/` (`WTF/Account/<cuenta>/<reino>/<personaje>`).
     pub fn ruta_relativa(&self) -> String {
         format!(
@@ -535,7 +549,7 @@ pub fn ubicar(
         cuenta: pedido.cuenta.clone(),
         reino: personaje.carpeta_reino,
         personaje: personaje.carpeta_personaje,
-        nombre_en_datos: personaje.nombre_en_datos.map(|n| n.texto),
+        nombre_en_datos: personaje.nombre_en_datos,
     })
 }
 
@@ -960,8 +974,9 @@ mod tests {
         );
         assert!(ubicado.carpeta().is_dir());
         assert_eq!(
-            ubicado.nombre_en_datos.as_deref(),
-            Some("Goldberg Soulreaper")
+            ubicado.clave_deducida(),
+            Some("Goldberg Soulreaper"),
+            "sin datos que lo confirmen, el origen no se pierde"
         );
     }
 

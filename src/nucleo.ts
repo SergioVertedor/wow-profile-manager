@@ -444,7 +444,8 @@ export interface Elemento {
 
 export type AvisoFichero =
   | { tipo: "faltaAddon"; addon: string }
-  | { tipo: "versionNoMedida"; addon: string; medidas: string[]; instalada?: string };
+  | { tipo: "versionNoMedida"; addon: string; medidas: string[]; instalada?: string }
+  | { tipo: "nombreDeducido"; nombre: string };
 
 export type Grupo = "nuevo" | "modificado" | "sinCambios";
 
