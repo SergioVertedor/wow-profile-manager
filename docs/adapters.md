@@ -203,6 +203,18 @@ File: [`ellesmereui.json`](../src-tauri/adaptadores/ellesmereui.json).
 Affects the whole account: asks for confirmation. Version 3 (2026-11-18): `restoreOnUninstall` is removed from the
 list; it is a copy of the addon's whole database, with `chars` and character GUIDs, to restore it on uninstall.
 
+### CheapUpgrades
+
+File: [`cheapupgrades.json`](../src-tauri/adaptadores/cheapupgrades.json).
+
+Measured on 2027-01-01 with version 0.18.30; which keys are options comes from the addon's own defaults [V]. Options and
+each character's specialization and weapon preferences travel. Prices (`scans`, `history`) and the data of the account's
+characters (`chars`, `altBought`, `altChoice`, `altSpec`) do not. `pawnDefaultOff` and `lookDefaultForever` travel because
+the addon resets `usePawn` and `settingsLook` when they are missing.
+
+The user's own stat weights (`profiles`) do not travel yet: each class holds a list without keys, and replacing it would
+delete the target's. A character that used one falls back to the built-in weights.
+
 ### TalentsForeverBook
 
 File: [`talents-forever-book.json`](../src-tauri/adaptadores/talents-forever-book.json).

@@ -247,6 +247,28 @@ fn adaptador_aplica_la_regla_de_la_app_y_la_clave_del_destino() {
 }
 
 #[test]
+fn cheapupgrades_no_toca_los_datos_de_los_personajes_del_destino() {
+    let e = entrada(
+        "adaptador",
+        "cuenta/SavedVariables/CheapUpgrades.lua",
+        json!({ "addon": "CheapUpgrades", "variable": "CheapUpgradesDB", "adaptador": { "id": "cheapupgrades", "version": 1 } }),
+    );
+    // Un paquete manipulado que trae también datos: la regla de la app no los deja pasar.
+    let pieza = b"CheapUpgradesDB = {\n[\"maxPrice\"] = 3000,\n[\"chars\"] = {\n},\n[\"profiles\"] = {\n},\n}\n";
+    let addon = clasificar(&e, Tipo::Adaptador, pieza).unwrap();
+    let destino = |precio: u32| {
+        format!(
+            "CheapUpgradesDB = {{\n[\"maxPrice\"] = {precio},\n[\"chars\"] = {{\n[\"Otro Pj\"] = 1,\n}},\n\
+             [\"profiles\"] = {{\n[\"DRUID\"] = {{\n{{\n[\"name\"] = \"Mio\",\n}},\n}},\n}},\n}}\n"
+        )
+    };
+
+    let (contenido, _) = hecha(aplicar(&addon, pieza, destino(50).as_bytes(), None, None));
+
+    assert_eq!(contenido, destino(3000));
+}
+
+#[test]
 fn generico_de_cuenta_cambia_sus_variables_y_deja_las_demas() {
     let e = entrada(
         "fichero-filtrado",

@@ -1,0 +1,59 @@
+{
+  "id": "cheapupgrades",
+  "version": 1,
+  "addon": "CheapUpgrades",
+  "medido": "CheapUpgrades 0.18.30, 2027-01-01. Cuenta: CheapUpgradesDB. Viajan sus opciones y dos marcas de migración (pawnDefaultOff, lookDefaultForever): sin ellas el addon reinicia usePawn y settingsLook al cargar. Estado: history y scans (precios), chars, altBought, altChoice y altSpec (datos de los personajes) y lastScan. profiles (pesos del usuario) es una lista sin clave por clase: sustituirla borraría los del destino, no viaja. Personaje: CheapUpgradesCharDB; estado: lastWeapons, scan y specAsked.",
+  "reglas": [
+    {
+      "ambito": "cuenta",
+      "variable": "CheapUpgradesDB",
+      "incluir": [
+        "altsTab",
+        "autoBudget",
+        "autoJunk",
+        "bagAlerts",
+        "bagBadges",
+        "lookDefaultForever",
+        "maxPrice",
+        "minGainPct",
+        "minimapAngle",
+        "minimapIcon",
+        "pawnDefaultOff",
+        "procValue",
+        "protShield",
+        "questRewards",
+        "richMode",
+        "scanSource",
+        "settingsLook",
+        "showVendorNet",
+        "standouts",
+        "strictArmor",
+        "talentWeights",
+        "tooltip",
+        "tooltipNotes",
+        "tooltipPrice",
+        "tooltipUpgrades",
+        "upgradesTab",
+        "useFLB",
+        "useOtherScans",
+        "usePawn",
+        "vendorBack",
+        "vendorMargin"
+      ]
+    },
+    {
+      "ambito": "personaje",
+      "variable": "CheapUpgradesCharDB",
+      "incluir": [
+        "bagSpec",
+        "pawnScale",
+        "profile",
+        "spec",
+        "typePref",
+        "watchSpecs",
+        "weaponPref",
+        "weightModel"
+      ]
+    }
+  ]
+}

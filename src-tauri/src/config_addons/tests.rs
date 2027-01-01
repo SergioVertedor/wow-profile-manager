@@ -257,6 +257,38 @@ fn adaptador_solo_lleva_su_lista_blanca_y_cambia_el_personaje_por_el_marcador() 
 }
 
 #[test]
+fn cheapupgrades_lleva_las_opciones_sin_precios_ni_personajes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pj = personaje(tmp.path(), Some(PJ));
+    en_cuenta(
+        &pj,
+        "CheapUpgrades",
+        concat!(
+            "CheapUpgradesDB = {\n[\"maxPrice\"] = 3000,\n[\"chars\"] = {\n[\"PvP-Horde\"] = {\n",
+            "[\"Otro Pj\"] = {\n[\"level\"] = 5,\n},\n},\n},\n[\"usePawn\"] = true,\n",
+            "[\"pawnDefaultOff\"] = true,\n[\"scans\"] = {\n},\n[\"history\"] = {\n},\n",
+            "[\"profiles\"] = {\n[\"DRUID\"] = {\n},\n},\n[\"lastScan\"] = 9,\n}\n"
+        ),
+    );
+    en_personaje(
+        &pj,
+        "CheapUpgrades",
+        "CheapUpgradesCharDB = {\n[\"spec\"] = \"CAT\",\n[\"specAsked\"] = true,\n[\"lastWeapons\"] = {\n},\n}\n",
+    );
+
+    let config = config(&pj, &[addon("CheapUpgrades", Some("9.9"))]);
+
+    let textos: Vec<_> = config.piezas.iter().map(texto).collect();
+    assert_eq!(
+        textos,
+        [
+            "CheapUpgradesDB = {\n[\"maxPrice\"] = 3000,\n[\"usePawn\"] = true,\n[\"pawnDefaultOff\"] = true,\n}\n",
+            "CheapUpgradesCharDB = {\n[\"spec\"] = \"CAT\",\n}\n"
+        ]
+    );
+}
+
+#[test]
 fn adaptador_con_otra_version_sale_desmarcado_y_no_exportar_no_aparece() {
     let tmp = tempfile::tempdir().unwrap();
     let pj = personaje(tmp.path(), Some(PJ));
