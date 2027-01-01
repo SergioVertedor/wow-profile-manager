@@ -157,6 +157,20 @@ impl Fichero<'_, '_> {
         }
     }
 
+    /// Un aviso por cada destino cuya clave se escribe sin que los datos la confirmen (#116).
+    fn nombres_deducidos(&self, aplicadas: &[&EntradaAddon<'_>]) -> Vec<AvisoFichero> {
+        if !aplicadas.iter().any(|e| e.usa_clave()) {
+            return Vec::new();
+        }
+        self.indices
+            .iter()
+            .filter_map(|&i| self.destinos[i].personaje.clave_deducida())
+            .map(|nombre| AvisoFichero::NombreDeducido {
+                nombre: nombre.to_owned(),
+            })
+            .collect()
+    }
+
     /// El fichero en el plan del primero, con todo lo que cambia; en los demás, «sin cambios» y escrito en el primero.
     fn repartir(
         &mut self,
@@ -178,6 +192,8 @@ impl Fichero<'_, '_> {
             (Some(_), true) => Accion::Sobrescribir,
             (Some(_), false) => Accion::Fusionar,
         };
+        let mut avisos = avisos(primero, aplicadas);
+        avisos.extend(self.nombres_deducidos(aplicadas));
         let plan = FicheroPlan {
             entrada: muestra.entrada.id.clone(),
             entradas: aplicadas.iter().map(|e| e.entrada.id.clone()).collect(),
@@ -189,7 +205,7 @@ impl Fichero<'_, '_> {
             accion,
             elementos: elementos.concat(),
             apartadas: Vec::new(),
-            avisos: avisos(primero, aplicadas),
+            avisos,
             bytes_antes: antes.as_ref().map(|a| a.len() as u64),
             bytes_despues: contenido.len() as u64,
             escrita_en: None,
@@ -222,7 +238,7 @@ fn config_addon_aplicar(
         entrada,
         pieza,
         contenido,
-        destino.personaje.nombre_en_datos.as_deref(),
+        destino.personaje.clave(),
         decision_perfil(pedido, &destino.personaje.cuenta, &entrada.entrada.id),
     )
 }
